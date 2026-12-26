@@ -40,5 +40,12 @@ desktop.ini
 
 *PVS-Studio*
 
+# local only: routine clone, toolchain, tickets, evidence and backups
+/routine/
+/tools/
+/local/
+/.scratch/
+/tests/**/out/
+
 # update signing keys never belong in the repository
 *.pem
