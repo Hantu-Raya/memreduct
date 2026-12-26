@@ -4,57 +4,64 @@ There is no unit-test framework and no CI. Evidence comes from the `/WX` [build]
 
 ## Safety
 
-**Some of these scripts overwrite your settings or the installed exe. Back up before you run any of them.**
+**Some of these scripts stop the app, and two can replace the installed exe. The probes drive your running copy, so what they change goes into your settings.**
 
-| At risk | Script | What happens |
-|---|---|---|
-| Installed exe | `tests\live\deploy.ps1`, `tests\live\selfupdate_test.ps1` | Replaced and left replaced. No backup is taken. |
-| Settings (ini) | `tests\updater\remaining.py`, `rollback_probe.py`, `ui_verify.py` | Overwritten with the copy saved by the last `regression.py` run |
-| Settings (ini) | `tests\live\audit_fix_tests.ps1`, `tests\signed-update\` | Another build runs against your ini. Nothing restores it. |
+"Installed copy" means what `python tests\live\installed.py path` prints: a copy running from outside the repo, else the one in the HKCU Run value `Mem Reduct`, else `C:\Program Files\Mem Reduct\memreduct.exe`.
 
-The files a backup covers:
+| Script | Installed exe | Your settings (ini) | Running app |
+|---|---|---|---|
+| `tests\live\deploy.ps1` | **Replaced**; the old one is saved in `tests\live\out\` | The new build uses it | Stopped, then the target is started |
+| `tests\live\selfupdate_test.ps1` | Untouched | Read | Stopped, restarted |
+| The same with `-InstallDir` | **Replaced** if it is in that folder; no backup | The updated copy uses it; a change is reported, not undone | Stopped, restarted |
+| `tests\live\audit_fix_tests.ps1` | Untouched | Read | Stopped, restarted |
+| `tests\updater\` | Untouched | Read | Stopped, restarted |
+| `tests\signed-update\` | Untouched | Read | `race.ps1` stops it and does not restart it |
+| [Live probes](#live-probes-testslive) | Untouched | The running copy saves what they change | Must be running |
 
-- ini: `%APPDATA%\Henry++\Mem Reduct\memreduct.ini`
-- autorun: the HKCU Run value `Mem Reduct`
-- installed exe: `C:\Program Files\Mem Reduct\memreduct.exe`
+"Read" means a test copy gets its own copy of your ini, under an `out\` folder. Don't share those folders.
 
-Back up, from an elevated PowerShell of your own account, in the repo root:
+`deploy.ps1` and `selfupdate_test.ps1` without `-InstallDir` need no backup. Back up before `-InstallDir`, or before you change settings for a test. From an elevated PowerShell of your own account, in the repo root:
 
 ```powershell
 & {
   $ErrorActionPreference = 'Stop'
+  [Console]::OutputEncoding = [Text.Encoding]::UTF8
+  $exe = python tests\live\installed.py path
+  if ($LASTEXITCODE) { throw 'installed copy not found' }
   $bak = "local\test-backup\$(Get-Date -Format yyyyMMdd-HHmmss)"
   New-Item -ItemType Directory -Force $bak | Out-Null
+  $exe | Set-Content "$bak\exe-path.txt" -Encoding UTF8
+  Copy-Item -LiteralPath $exe "$bak\memreduct.exe"
   Copy-Item "$env:APPDATA\Henry++\Mem Reduct\memreduct.ini" $bak
-  Copy-Item 'C:\Program Files\Mem Reduct\memreduct.exe' $bak
-  (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run').'Mem Reduct' | Set-Content "$bak\autorun.txt"
+  (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run').'Mem Reduct' | Set-Content "$bak\autorun.txt" -Encoding UTF8
   "backup: $bak"
 }
 ```
 
-Restore, with the folder the backup printed. It stops the app and overwrites all three with the backup:
+Restore, with the folder the backup printed. It stops the app, overwrites the exe, ini and Run value with the backup, and starts the app again if it was running:
 
 ```powershell
 & {
   $ErrorActionPreference = 'Stop'
   $bak = 'local\test-backup\<folder>'
-  $value = Get-Content "$bak\autorun.txt"   # fails here, before any change, if the folder is wrong
-  Stop-Process -Name memreduct -Force -ErrorAction SilentlyContinue
-  Start-Sleep 1
-  Copy-Item "$bak\memreduct.exe" 'C:\Program Files\Mem Reduct\memreduct.exe' -Force
+  $exe = Get-Content "$bak\exe-path.txt" -Encoding UTF8   # fails here, before any change, if the folder is wrong
+  $value = Get-Content "$bak\autorun.txt" -Encoding UTF8
+  python tests\live\installed.py stop
+  if ($LASTEXITCODE) { throw 'could not stop the app' }
+  Copy-Item "$bak\memreduct.exe" -Destination $exe -Force
   Copy-Item "$bak\memreduct.ini" "$env:APPDATA\Henry++\Mem Reduct\memreduct.ini" -Force
   $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
   if ($value) { Set-ItemProperty $run 'Mem Reduct' $value }
   else { Remove-ItemProperty $run 'Mem Reduct' -ErrorAction SilentlyContinue }
-  Start-Process 'C:\Program Files\Mem Reduct\memreduct.exe'
+  python tests\live\installed.py start
 }
 ```
 
 Also:
 
 - Remove temporary instrumentation before committing.
-- The probes use Python 3 (stdlib `ctypes` only) and Windows PowerShell 5. Run them from an elevated shell when the app is elevated.
-- The probes act on the first `memreduct.exe` they find, so run only the copy you mean to test.
+- The scripts use Python 3 (stdlib only) and Windows PowerShell 5. Run them from an elevated shell when the app is elevated.
+- The probes need exactly one running copy, under any name (`memreduct.exe` or `memreduct-plusplus-*.exe`). With none or several they stop and list what they found. All copies share one mutex, so run `python tests\live\installed.py stop` before you start the copy you mean to test.
 
 ## Change to check
 
@@ -65,9 +72,9 @@ Run from the repo root. Script names below are in `tests\live\`.
 | Tray/menu dispatch | `python tests\live\tray_menu_probe.py` then `python tests\live\tray_menu_select.py 165`, and confirm the clean; `StatisticLastReduct` in the ini must change. Control: `python tests\live\mr_ctl.py 103`. Posting 165 directly bypasses the popup and proves nothing. |
 | Menu contents/order | `python tests\live\tray_menu_dump.py` |
 | Cleaning/threading | `python tests\live\clean_probe.py 180 8` (standby/modified/working-set deltas); `python tests\live\ui_latency.py 25` (worst UI stall; measured: fork 7 ms vs 3.5.2 299 ms) |
-| Smart standby / pagefile guard | Back up. Quit the app, set the ini thresholds (`SmartStandbyEnable`, `SmartStandbyListMB`, `SmartStandbyFreeMB`, `PagefileGuardPercent`) so they trigger, and start it: it reads the ini at startup. Smart standby purge must not change `StatisticLastReduct`. Guard: `clean_probe.py 183`, skipped vs flushed. Afterwards quit the app, restore the ini byte-for-byte and start it. |
+| Smart standby / pagefile guard | Back up. `python tests\live\installed.py stop`, set the ini thresholds (`SmartStandbyEnable`, `SmartStandbyListMB`, `SmartStandbyFreeMB`, `PagefileGuardPercent`) so they trigger, then `python tests\live\installed.py start`: the app reads the ini at startup. Smart standby purge must not change `StatisticLastReduct`. Guard: `clean_probe.py 183`, skipped vs flushed. Afterwards `stop`, restore the ini byte-for-byte and `start`. |
 | Update dialog | `python tests\live\update_probe.py` (the dialog must stay open) |
-| Self-update | Back up, then the [self-update test](#replacing-the-installed-exe) |
+| Self-update | [`selfupdate_test.ps1`](#replacing-the-installed-exe); for `/D=` handling or showing a running original, `audit_fix_tests.ps1` |
 | Update signature or hash checks | [Signed-update harness](#signed-update-harness) |
 | Row colours, report, About | Screenshot the real window. Colour checks are visual only. |
 
@@ -88,10 +95,11 @@ Run from the repo root. Script names below are in `tests\live\`.
 
 ## Live probes (`tests\live\`)
 
-None of these replaces the installed exe or restores anything.
+None of these replaces an exe or undoes what it changes.
 
 | Script | Purpose | Changes |
 |---|---|---|
+| `installed.py path\|version\|list\|stop\|start` | Finds, stops and restarts the installed copy; `version` prints `APP_VERSION` from the source; the other scripts use it | `stop` and `start` only, see below |
 | `mr_ctl.py <id>` | Posts a command to the main window; other probes import it | Whatever the command does; menu toggles write the ini |
 | `clean_probe.py <id> [wait_s]` | Memory counters before and after a command | Cleans; updates `StatisticLastReduct` in the ini |
 | `ui_latency.py [seconds]` | Clicks Clean and measures the worst UI stall | Cleans; updates the ini |
@@ -100,25 +108,42 @@ None of these replaces the installed exe or restores anything.
 | `tray_menu_dump.py` | Prints the tray submenus (cleaning areas, limit, interval) with check states | Nothing |
 | `update_probe.py` | Checks for updates and logs the app's windows for 10 s | Shows the window; leaves the dialog open |
 
+```powershell
+python tests\live\installed.py stop    # quit every copy, remembering the installed one if it was running
+python tests\live\installed.py start   # start the remembered copy in the tray
+```
+
+`stop` sends Tray Exit (171) and ends any copy still there after 5 seconds. `start` does nothing if `stop` remembered nothing, so an app that was not running stays off. The memory is `tests\live\out\installed.txt`, kept until a start succeeds; the `.ps1` scripts in `tests\live\` also start a copy it still holds when they finish.
+
 ## Replacing the installed exe
 
-> **Warning.** All three commands here stop the running app. The first two leave the installed exe replaced; the third runs the original 3.5.2 against your ini. None takes a backup: [back up first](#safety).
+> **Warning.** `deploy.ps1`, and `selfupdate_test.ps1` with `-InstallDir`, leave an exe replaced. All three scripts here stop the running app and start it again when they finish.
 
-Run them from an elevated shell.
+Run them from an elevated shell in the repo root.
 
-**`deploy.ps1`** copies `bin\64\memreduct.exe` over the installed copy, hash-checks and restarts it. It stops the app before copying, so build first.
+**`deploy.ps1 [-Target <exe>]`** replaces the installed copy, or `-Target`, with `bin\64\memreduct.exe`. The target keeps its file name. It checks that both exist before it stops anything, saves the old exe as `tests\live\out\deploy-backup-<time>-<name>` and prints both paths, then stops the app, copies, compares hashes and starts the target in the tray. If something fails after the stop, it puts the old exe back and restarts the app if it was running.
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File tests\live\deploy.ps1
 ```
 
-**`selfupdate_test.ps1 -NewExe <exe> [-InstallDir <dir>]`** runs `<exe> /u /S /D=<dir>`, where `<dir>` is the installed copy's folder unless you give another. It checks 7 points: old instance exited, hash, single instance, path, no `.old`, ini unchanged, autorun unchanged. It only compares the ini and autorun; it does not restore them. It passes no `/H=`, so it covers the path used by callers before 3.5.3.2, not the hash re-check. With another `-InstallDir`, quit other copies first.
+To go back after a successful deploy, with the two paths it printed:
+
+```powershell
+python tests\live\installed.py stop
+Copy-Item '<backup>' '<target>' -Force
+python tests\live\installed.py start
+```
+
+**`selfupdate_test.ps1 -NewExe <exe> [-InstallDir <dir>]`** runs `<exe> /u /S /D=<dir>` against a running copy in `<dir>`. Without `-InstallDir`, that is a fresh portable copy in `tests\live\out\selfupdate\`: `<exe>` plus a few marker bytes, so a replacement shows. It checks 7 points: old instance exited, hash, single instance, path, no `.old`, ini unchanged, autorun unchanged. The ini check is on your real ini; a copy from before the test is saved in `tests\live\out\`, and nothing is restored. It passes no `/H=`, so it covers the path used by callers before 3.5.3.2, not the hash re-check.
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File tests\live\selfupdate_test.ps1 -NewExe <exe>
 ```
 
-**`audit_fix_tests.ps1`** checks that a malformed `/D=` changes nothing, and that starting the fork shows a running original 3.5.2. It needs the installed copy running, a build in `bin\64` and the 3.5.2 backup in `local\backup\` (this PC only). It restarts the installed copy at the end. If it stops on an error partway, the original may still be running: quit it first.
+With `-InstallDir <dir>` it updates the real copy there (the running exe in `<dir>`, else `memreduct.exe`) and leaves it replaced: [back up first](#safety).
+
+**`audit_fix_tests.ps1`** checks that a malformed `/D=` changes nothing, and that starting the fork shows a running original 3.5.2. It runs only portable copies under `tests\live\out\audit\` and checks that your real ini did not change. It needs a build in `bin\64` and the 3.5.2 backup in `local\backup\` (this PC only). That 3.5.2 has the fork's portable mode is inferred from the strings in its exe (`portable`, `dat`, `ini`); the ini check would catch it writing your settings.
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File tests\live\audit_fix_tests.ps1
@@ -126,37 +151,55 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tests\live\audit_fix_tests.p
 
 ## Signed-update harness
 
-`tests\signed-update\` tests the app's signature and hash checks against a local server. Working files go to its `out\` folder. Past results: `local/evidence/audit-3-signing/test3.md` (this PC only).
+`tests\signed-update\` tests the app's signature and hash checks against a local server. It needs Git Bash, the [build toolchain](BUILD.md) and the Python `cryptography` package, but not the release key. Working files go to its `out\` folder. Past results: `local/evidence/audit-3-signing/test3.md` (this PC only).
 
-**Current state: written for 3.5.3.2.** `build_variants.sh` lowers the version only where `src/app.h` says `3.5.3.2`. At a later version the test copy keeps that version (only its update URL changes), `make_manifest.py` still offers `3.5.3.2`, and no app update is offered. `valid`, `crlf` and `badhash` cannot be exercised until the version strings in both scripts are updated.
+`build_variants.sh` makes two builds:
 
-> **Warning.** [Back up first](#safety). The test copy uses your real ini. `build_variants.sh` and `race.ps1` kill running copies, and nothing restarts the installed one. `state.ps1` deletes `E:\u.exe`.
+| Build | File | What it is |
+|---|---|---|
+| Served | `tests\signed-update\out\www\memreduct-plusplus-<version>-x64.exe` | The unmodified source, at the version in `src/app.h` |
+| Test client | `tests\signed-update\out\app\memreduct.exe` | Version 3.5.3.0, so the served build is always newer. Portable (its own ini, not yours). Checks `http://127.0.0.1:8765/VERSION` and trusts only the throwaway key `out\test-key.pem` |
 
 | Script | Purpose | Kills / replaces / changes |
 |---|---|---|
-| `build_variants.sh` (Git Bash) | Builds the served exe into `out/www` and a test copy, meant to be 3.5.3.0, that checks `http://127.0.0.1:8765/VERSION` into `out/app` | **Kills copies running from the repo**, overwrites `bin\64`, edits `src/app.h` and restores it on exit |
-| `make_manifest.py <case>` | Writes `out/www/VERSION`: `valid`, `tampered`, `unsigned`, `badhash`, `lonecr`, `crlf`. Needs the `cryptography` package and `MEMREDUCT_SIGNING_KEY` set to the [private key](RELEASING.md#signing) | Signs with the real release key: never publish its output |
-| `slow_server.py` | Serves `out/www` on port 8765, sending the exe slowly like a real download | Nothing |
-| `race.ps1 -Exe <test copy>` | Starts the test copy pinned to one CPU to race the download thread's exit | **Kills every running copy** |
+| `build_variants.sh` (Git Bash) | Makes both builds, and the throwaway key if there is none | **Kills copies running from the repo** (never the installed one), overwrites `bin\64` and leaves the unmodified build there, edits `src/app.h` and restores it on every exit, removes served exes of other versions from `out\www` |
+| `make_manifest.py <case>` | Writes `out\www\VERSION`, signed with `out\test-key.pem` | Nothing else |
+| `slow_server.py` | Serves `out\www` on port 8765, sending the exe slowly like a real download | Nothing |
+| `race.ps1 -Exe <test client>` | Starts the test client pinned to one CPU to race the download thread's exit | **Stops every running copy** with `installed.py stop`; restarts none |
 | `poke.py <pid>` | Sends messages that make the update dialog re-read its page, and reports survival | Nothing |
-| `state.ps1` | Reports the test copy's version, whether it equals the served exe, leftover `.old` and running instances | **Deletes `E:\u.exe`** |
+| `state.ps1` | Reports the test client's version, whether it equals the served exe, leftover `.old` and running instances | Nothing |
 
-To run a case:
+| Case | Manifest | Expected |
+|---|---|---|
+| `valid` | Signed | Update offered and installed |
+| `crlf` | Signed, with CRLF line endings | Update offered and installed |
+| `tampered` | Version raised after signing | "Update information could not be verified." |
+| `unsigned` | No signature | "Update information could not be verified." |
+| `lonecr` | A stray CR inserted after signing | "Update information could not be verified." |
+| `badhash` | Signed, with a hash that does not match the served exe | Update offered, download rejected, nothing replaced |
 
-1. Build the variants in Git Bash: `bash tests/signed-update/build_variants.sh`. A failed build does not stop the script, so check for three `built` lines. If the script is interrupted, check `git diff src/app.h`.
-2. Set `MEMREDUCT_SIGNING_KEY`, then `python tests\signed-update\make_manifest.py <case>`.
+To run a case, from the repo root in PowerShell:
+
+1. Build: `& "$env:ProgramFiles\Git\bin\bash.exe" tests/signed-update/build_variants.sh` (in Git Bash: `bash tests/signed-update/build_variants.sh`). It stops at the first failure.
+2. Write the manifest: `python tests\signed-update\make_manifest.py <case>`.
 3. In a second shell: `python tests\signed-update\slow_server.py`.
-4. Quit every running copy. They share one mutex, so the test copy would otherwise only bring up the installed one, and the probes would drive that.
-5. From an elevated shell, start `tests\signed-update\out\app\memreduct.exe`, post 164 and 162 with `mr_ctl.py`, and answer the dialogs.
-6. Quit the test copy and restore.
+4. `python tests\live\installed.py stop`. All copies share one mutex, so the test client would otherwise only bring up the running one, and the probes would drive that.
+5. From an elevated shell, start the client and drive it, then answer the dialogs:
+
+   ```powershell
+   Start-Process tests\signed-update\out\app\memreduct.exe
+   python tests\live\mr_ctl.py 164   # show the window
+   python tests\live\mr_ctl.py 162   # check for updates
+   ```
+
+   For the race, replace `Start-Process` with `powershell -NoProfile -ExecutionPolicy Bypass -File tests\signed-update\race.ps1 -Exe tests\signed-update\out\app\memreduct.exe`. `powershell -NoProfile -ExecutionPolicy Bypass -File tests\signed-update\state.ps1` reports the result.
+6. Quit the test client (tray menu, Exit), then `python tests\live\installed.py start`.
 
 A successful install replaces `out\app\memreduct.exe` with the served build, which checks GitHub again. Rebuild before the next case.
 
 ## Updater suite (`tests\updater\`)
 
-> **Warning.** [Back up first](#safety). `remaining.py`, `rollback_probe.py` and `ui_verify.py` **overwrite your ini** with `tests\updater\out\ini-before.ini`, saved by the last `regression.py` run. Settings changed since that run are lost. Run them only straight after `regression.py`, with no settings changes in between.
-
-Run `regression.py` first; the other three reuse its helpers and its saved baseline in `out\`.
+Each script runs on its own, in any order, from an elevated shell in the repo root. All but `regression.py` need a build in `bin\64` already.
 
 ```powershell
 python tests\updater\regression.py
@@ -167,14 +210,22 @@ python tests\updater\ui_verify.py
 
 | Script | Purpose |
 |---|---|
-| `regression.py` | Builds, then runs `/u /S /D=` against copies in `out\`: folder with spaces, trailing slash, no running target, another instance running; also locked and read-only targets, stale `.old`, `/u` without `/D=`, About, update dialog, tray Show/Hide |
-| `remaining.py` | Locked and read-only targets; repeats the stale `.old`, `/u` without `/D=`, About, update dialog and tray checks |
+| `regression.py` | Builds and checks the version resource, runs `/u /S /D=` against copies in `out\` (folder with spaces, trailing slash, no running target, another instance running), then does everything `remaining.py` does |
+| `remaining.py` | Locked and read-only targets, stale `.old`, `/u` without `/D=`, About, update dialog, tray Show/Hide |
 | `rollback_probe.py` | Forces a copy failure and checks the original is restored |
-| `ui_verify.py` | About text through UI Automation; the update dialog stays open for ten seconds |
+| `ui_verify.py` | About text; the update dialog holds the offer unchanged for ten seconds |
 
-The suite **kills every running copy**, replaces exes only under `out\`, writes the saved ini back if it changed (`regression.py` also the Run values), and restarts the installed copy. A run that is killed outright restores nothing. `out\` holds a copy of your ini and your HKCU Run values, so don't share it.
+`harness.py` holds the shared helpers; finding, stopping and restarting copies come from `tests\live\installed.py`.
 
-**Current state:** `regression.py`, `remaining.py` and `ui_verify.py` expect version `3.5.3.1`, so their version and About checks fail on later builds. Past results: `local/evidence/audit-2-updater/test2.md` (this PC only).
+**What a run touches.** It **stops every running copy**, the installed one included, and starts that one again at the end if it was running. Every test copy is portable: its `memreduct.ini` under `out\` is a copy of yours with the startup update check and automatic installs turned off, so your ini and the HKCU Run key are only read. `out\` therefore holds your settings; don't share it. The final `machine restoration` record checks that the ini, the Run values, the installed exe and the status of the app and routine repos are as they were when the run started; it reports a difference and writes nothing back. So leave both repos and your settings alone during a run. A run that is killed outright does not restart the installed copy; `python tests\live\installed.py start` does.
+
+`installed.py` decides which copy is the installed one. It is restarted with `-minimized`, and saves its own settings (window position) when it is stopped, before the baseline is taken.
+
+**Results.** A script exits nonzero when one of its checks fails or it stops on an error. `out\results.json` keeps the latest record of each check name, with the script that wrote it, so it can hold results of earlier runs.
+
+**Versions and the update dialog.** The expected version is `APP_VERSION` in `src\app.h`. The dialog checks fetch the live `VERSION` file, so they need network access. A test copy has no `memreduct.lng`, which counts as no language pack, so the language record there is offered even when no newer app exists. If that record is ever removed, a build of the current source gets `No updates available.` and the dialog checks fail; they would then need a test build with a lower version. `Yes` is never clicked, so no update is downloaded.
+
+**Current state:** the expected version follows the source. Past results, from before these scripts were reworked: `local/evidence/audit-2-updater/test2.md` (this PC only).
 
 ## Untested
 

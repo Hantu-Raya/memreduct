@@ -1,29 +1,39 @@
 """Write out/www/VERSION for one signature test case.
 
 usage: python make_manifest.py valid|tampered|unsigned|badhash|lonecr|crlf
-needs MEMREDUCT_SIGNING_KEY = path of the update signing private key
+signs with the throwaway key out/test-key.pem; run build_variants.sh first
 """
-import hashlib, os, pathlib, sys
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
+import hashlib, pathlib, sys
+
+HERE = pathlib.Path(__file__).resolve().parent
+sys.path[:0] = [str(HERE.parents[1]), str(HERE.parent / "live")]
 import sign_version as sv
+from installed import source_version
 
-WWW = pathlib.Path(__file__).resolve().parent / "out" / "www"
-WWW.mkdir(parents=True, exist_ok=True)
-EXE = WWW / "memreduct-plusplus-3.5.3.2-x64.exe"
-KEY_PATH = os.environ.get("MEMREDUCT_SIGNING_KEY")
-if not KEY_PATH:
-    sys.exit("MEMREDUCT_SIGNING_KEY is not set; set it to the path of the update signing private key (.pem)")
-KEY = sv.load_key(KEY_PATH)
-URL = "http://127.0.0.1:8765/memreduct-plusplus-3.5.3.2-x64.exe"
-
+CASES = ("valid", "tampered", "unsigned", "badhash", "lonecr", "crlf")
+if len(sys.argv) != 2 or sys.argv[1] not in CASES:
+    sys.exit(__doc__)
 case = sys.argv[1]
+
+version = source_version()
+WWW = HERE / "out" / "www"
+NAME = f"memreduct-plusplus-{version}-x64.exe"
+EXE = WWW / NAME
+KEY_PATH = HERE / "out" / "test-key.pem"
+for needed in (EXE, KEY_PATH):
+    if not needed.is_file():
+        sys.exit(f"{needed} is missing; run build_variants.sh first")
+KEY = sv.load_key(KEY_PATH)
+
 sha = hashlib.sha256(EXE.read_bytes()).hexdigest()
 if case == "badhash":
     sha = "0" * 64  # signed, but does not match the served exe
-body = f"memreduct=3.5.3.2|{URL}|{sha};\n"
+body = f"memreduct={version}|http://127.0.0.1:8765/{NAME}|{sha};\n"
 text = sv.sign(KEY, body)
 if case == "tampered":
-    text = text.replace("3.5.3.2|", "3.5.3.9|", 1)  # edited after signing
+    parts = version.split(".")
+    higher = ".".join(parts[:-1] + [str(int(parts[-1]) + 1)])
+    text = text.replace(f"memreduct={version}|", f"memreduct={higher}|", 1)  # edited after signing
 if case == "unsigned":
     text = body
 if case == "lonecr":
@@ -31,4 +41,4 @@ if case == "lonecr":
 if case == "crlf":
     text = text.replace("\n", "\r\n")  # git checkout style; app must accept
 (WWW / "VERSION").write_bytes(text.encode("ascii"))
-print(case, "->", text.replace("\n", "\\n")[:110], "...")
+print(case, "->", text.replace("\r", "\\r").replace("\n", "\\n")[:110], "...")

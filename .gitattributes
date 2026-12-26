@@ -6,3 +6,6 @@
 *.txt diff
 *.xml diff
 *.lng diff
+
+# Git Bash cannot run a script with CRLF line endings
+*.sh text eol=lf
