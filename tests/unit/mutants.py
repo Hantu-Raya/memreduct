@@ -53,9 +53,10 @@ MUTANTS = [
     ("N24", "src/pagefile.c", "	if (shutdown == (is_second ? -before : before))\n		return;\n\n", ""),
     ("N24", "src/pagefile.c", "if (_app_pagefile_getboot () < shutdown)", "if (FALSE)"),
     ("N24", "src/pagefile.c", "		_r_config_setlong64 (PAGEFILE_SWITCH, is_second ? -shutdown : shutdown); // fast startup: wait for the next one\n", ""),
-    ("N24", "src/pagefile.c", "	if (is_second)\n", "	if (TRUE)\n"),
-    ("N24", "src/pagefile.c", "	if (!_app_pagefile_isencrypted ())\n	{\n		_r_config_setlong64 (PAGEFILE_SWITCH, 0);\n		return;\n	}\n", ""),
-    ("N24", "src/pagefile.c", "	// the user's own choice from now on\n	if (status == ERROR_SUCCESS)\n		_r_config_setlong64 (PAGEFILE_SWITCH, 0);\n", ""),
+    ("N24", "src/pagefile.c", "	if (!is_second)\n", "	if (FALSE)\n"),
+    ("N24", "src/pagefile.c", "	if (!_app_pagefile_get (PAGEFILE_ENCRYPT_KEY, PAGEFILE_ENCRYPT) || !_app_pagefile_get (PAGEFILE_WIPE_KEY, PAGEFILE_WIPE))", "	if (FALSE)"),
+    ("N24", "src/pagefile.c", " || _app_pagefile_get (PAGEFILE_WIPE_KEY, PAGEFILE_WIPE));", ");"),
+    ("N24", "src/pagefile.c", "		if (status == ERROR_SUCCESS)\n			status = _app_pagefile_set (PAGEFILE_WIPE_KEY, PAGEFILE_WIPE, FALSE);\n\n", ""),
 ]
 
 

@@ -72,8 +72,7 @@ static const struct
 	{IDM_REDUCTCONFIRMATION_CHK, IDS_REDUCTCONFIRMATION_CHK, L""},
 	{IDM_SKIPUACWARNING_CHK, IDS_SKIPUACWARNING_CHK, L""},
 	{IDM_CHECKUPDATES_CHK, IDS_CHECKUPDATES_CHK, L""},
-	{IDM_CLEARPAGEFILE_CHK, IDS_CLEARPAGEFILE_CHK, L""},
-	{IDM_ENCRYPTPAGEFILE_CHK, IDS_ENCRYPTPAGEFILE_CHK, L""},
+	{IDM_PROTECTPAGEFILE_CHK, IDS_PROTECTPAGEFILE_CHK, L""},
 	{IDM_WEBSITE, IDS_WEBSITE, L""},
 	{IDM_CHECKUPDATES, IDS_CHECKUPDATES, L""},
 	{IDM_ABOUT, IDS_ABOUT, L"\tF1"},
@@ -97,8 +96,7 @@ static const ULONG menu_checks[] = {
 	IDM_CHECKUPDATES_CHK,
 	IDM_SMARTSTANDBY_CHK,
 	IDM_PAGEFILEGUARD_CHK,
-	IDM_CLEARPAGEFILE_CHK,
-	IDM_ENCRYPTPAGEFILE_CHK,
+	IDM_PROTECTPAGEFILE_CHK,
 };
 
 // What each row shows. The list asks for these texts when it draws, see LVN_GETDISPINFO.
@@ -491,11 +489,8 @@ static BOOLEAN _app_window_ischecked (
 		case IDM_PAGEFILEGUARD_CHK:
 			return !!_app_option_get (OptionGuardEnabled);
 
-		case IDM_CLEARPAGEFILE_CHK:
-			return _app_pagefile_iswiped ();
-
-		case IDM_ENCRYPTPAGEFILE_CHK:
-			return _app_pagefile_isencrypted ();
+		case IDM_PROTECTPAGEFILE_CHK:
+			return _app_pagefile_isprotected ();
 	}
 
 	return FALSE;
@@ -566,24 +561,14 @@ static VOID _app_window_toggle (
 			break;
 		}
 
-		case IDM_CLEARPAGEFILE_CHK:
+		case IDM_PROTECTPAGEFILE_CHK:
 		{
-			LSTATUS status = _app_pagefile_setwiped (is_enabled);
-
-			if (status != ERROR_SUCCESS)
-				_r_show_errormessage (hwnd, NULL, status, NULL, ET_WINDOWS);
-
-			break;
-		}
-
-		case IDM_ENCRYPTPAGEFILE_CHK:
-		{
-			LSTATUS status = _app_pagefile_setencrypted (is_enabled);
+			LSTATUS status = _app_pagefile_protect (is_enabled);
 
 			if (status != ERROR_SUCCESS)
 				_r_show_errormessage (hwnd, NULL, status, NULL, ET_WINDOWS);
 			else if (is_enabled)
-				_r_show_message (hwnd, MB_OK | MB_ICONINFORMATION, _r_locale_getstring (IDS_ENCRYPTPAGEFILE_CHK), _r_locale_getstring (IDS_ENCRYPTPAGEFILE_NOTE));
+				_r_show_message (hwnd, MB_OK | MB_ICONINFORMATION, _r_locale_getstring (IDS_PROTECTPAGEFILE_CHK), _r_locale_getstring (IDS_PROTECTPAGEFILE_NOTE));
 
 			break;
 		}
@@ -748,8 +733,7 @@ static VOID _app_window_command (
 		case IDM_CHECKUPDATES_CHK:
 		case IDM_SMARTSTANDBY_CHK:
 		case IDM_PAGEFILEGUARD_CHK:
-		case IDM_CLEARPAGEFILE_CHK:
-		case IDM_ENCRYPTPAGEFILE_CHK:
+		case IDM_PROTECTPAGEFILE_CHK:
 		{
 			_app_window_toggle (hwnd, ctrl_id);
 			break;
@@ -987,8 +971,7 @@ INT_PTR CALLBACK _app_window_proc (
 			if (!_r_sys_iselevated ())
 			{
 				_r_menu_enableitem (GetMenu (hwnd), IDM_SKIPUACWARNING_CHK, FALSE, FALSE);
-				_r_menu_enableitem (GetMenu (hwnd), IDM_CLEARPAGEFILE_CHK, FALSE, FALSE);
-				_r_menu_enableitem (GetMenu (hwnd), IDM_ENCRYPTPAGEFILE_CHK, FALSE, FALSE);
+				_r_menu_enableitem (GetMenu (hwnd), IDM_PROTECTPAGEFILE_CHK, FALSE, FALSE);
 			}
 			else
 			{

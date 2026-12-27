@@ -1,6 +1,8 @@
 Unreleased - Mem Reduct++, unofficial Windows 11 fork by Hantu-Raya
 
-\- new: encrypt the pagefile instead of wiping it, so that shutting down takes no longer (Settings menu; starts after a restart)
+\- "Wipe pagefile at shutdown" is now "Protect pagefile when the PC is off": Windows encrypts the pagefile, so shutting down takes no longer (starts after a restart)
+
+\- if you had the wipe on, it stays on; switch the new option off and on again to change to encryption
 
 \- updated Serbian and Korean texts from Mem Reduct
 

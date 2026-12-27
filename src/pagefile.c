@@ -63,53 +63,32 @@ static LONG64 _app_pagefile_getboot ()
 	return times[0];
 }
 
-static BOOLEAN _app_pagefile_isswitching ()
+BOOLEAN _app_pagefile_isprotected ()
 {
-	return (_r_config_getlong64 (PAGEFILE_SWITCH, 0) != 0);
+	return (_app_pagefile_get (PAGEFILE_ENCRYPT_KEY, PAGEFILE_ENCRYPT) || _app_pagefile_get (PAGEFILE_WIPE_KEY, PAGEFILE_WIPE));
 }
 
-BOOLEAN _app_pagefile_iswiped ()
-{
-	return (_app_pagefile_get (PAGEFILE_WIPE_KEY, PAGEFILE_WIPE) && !_app_pagefile_isswitching ());
-}
-
-BOOLEAN _app_pagefile_isencrypted ()
-{
-	return _app_pagefile_get (PAGEFILE_ENCRYPT_KEY, PAGEFILE_ENCRYPT);
-}
-
-LSTATUS _app_pagefile_setwiped (
+LSTATUS _app_pagefile_protect (
 	_In_ BOOLEAN is_enabled
 )
 {
-	LSTATUS status;
-
-	status = _app_pagefile_set (PAGEFILE_WIPE_KEY, PAGEFILE_WIPE, is_enabled);
-
-	// the user's own choice from now on
-	if (status == ERROR_SUCCESS)
-		_r_config_setlong64 (PAGEFILE_SWITCH, 0);
-
-	return status;
-}
-
-LSTATUS _app_pagefile_setencrypted (
-	_In_ BOOLEAN is_enabled
-)
-{
-	BOOLEAN was_wiped = _app_pagefile_get (PAGEFILE_WIPE_KEY, PAGEFILE_WIPE);
+	BOOLEAN was_wiped;
 	LSTATUS status;
 
 	if (!is_enabled)
 	{
 		status = _app_pagefile_set (PAGEFILE_ENCRYPT_KEY, PAGEFILE_ENCRYPT, FALSE);
 
-		if (status == ERROR_SUCCESS && _app_pagefile_isswitching ())
-			status = _app_pagefile_setwiped (FALSE);
+		if (status == ERROR_SUCCESS)
+			status = _app_pagefile_set (PAGEFILE_WIPE_KEY, PAGEFILE_WIPE, FALSE);
+
+		if (status == ERROR_SUCCESS)
+			_r_config_setlong64 (PAGEFILE_SWITCH, 0);
 
 		return status;
 	}
 
+	was_wiped = _app_pagefile_get (PAGEFILE_WIPE_KEY, PAGEFILE_WIPE);
 	status = _app_pagefile_set (PAGEFILE_WIPE_KEY, PAGEFILE_WIPE, TRUE);
 
 	if (status != ERROR_SUCCESS)
@@ -134,8 +113,8 @@ VOID _app_pagefile_endswitch ()
 	if (!before)
 		return;
 
-	// Encrypting was switched off by someone else: keep wiping, and show it as the user's choice.
-	if (!_app_pagefile_isencrypted ())
+	// Someone else switched one of them off: leave the other as it is.
+	if (!_app_pagefile_get (PAGEFILE_ENCRYPT_KEY, PAGEFILE_ENCRYPT) || !_app_pagefile_get (PAGEFILE_WIPE_KEY, PAGEFILE_WIPE))
 	{
 		_r_config_setlong64 (PAGEFILE_SWITCH, 0);
 		return;
@@ -157,8 +136,8 @@ VOID _app_pagefile_endswitch ()
 	// Windows does not wipe the pages that are in use when it shuts down. After the first step those
 	// still hold what was written before encryption; at the next shutdown all pages in use are
 	// encrypted ones, so that wipe leaves nothing readable.
-	if (is_second)
-		_app_pagefile_setwiped (FALSE);
-	else
+	if (!is_second)
 		_r_config_setlong64 (PAGEFILE_SWITCH, -shutdown);
+	else if (_app_pagefile_set (PAGEFILE_WIPE_KEY, PAGEFILE_WIPE, FALSE) == ERROR_SUCCESS)
+		_r_config_setlong64 (PAGEFILE_SWITCH, 0);
 }

@@ -9,7 +9,7 @@ The fork adds:
 - a worker-thread clean, so the UI no longer freezes;
 - commit charge, memory-list and per-pagefile rows;
 - File → Pagefile report;
-- a pagefile guard, "wipe pagefile at shutdown", ISLC-style smart standby purge, and working-set exclusions;
+- a pagefile guard, "protect pagefile when the PC is off", ISLC-style smart standby purge, and working-set exclusions;
 - updates from this fork, with a self-installing release exe.
 
 ## Modules
@@ -24,7 +24,7 @@ The fork adds:
 | `areas` | The table of memory areas: ini bit, name, suffix, log name, order |
 | `options` | The table of settings: ini key, default, allowed range |
 | `memory` | One measurement of the PC's memory; reads only what the caller asks for |
-| `pagefile` | Wiping or encrypting the pagefile: the Windows settings and the switch from one to the other |
+| `pagefile` | Protecting the pagefile: the Windows settings for encrypting and wiping it, and the steps until only encryption is left |
 | `process` | The process list, the exclusion list, the per-process trim |
 | `tray` | Icon, tooltip, balloons, tray menu |
 | `window` | Main window, list, timer, menu bar and all commands |

@@ -48,10 +48,8 @@ static NTSTATUS NTAPI pc_query (SYSTEM_INFORMATION_CLASS class, PVOID buffer, UL
 #define NtQuerySystemInformation pc_query
 #define _r_config_getlong64(name, value) (pc.saved)
 #define _r_config_setlong64(name, value) (pc.saved = (value))
-#define _app_pagefile_iswiped iswiped_under_test
-#define _app_pagefile_isencrypted isencrypted_under_test
-#define _app_pagefile_setwiped setwiped_under_test
-#define _app_pagefile_setencrypted setencrypted_under_test
+#define _app_pagefile_isprotected isprotected_under_test
+#define _app_pagefile_protect protect_under_test
 #define _app_pagefile_endswitch endswitch_under_test
 #include "../../src/pagefile.c"
 
@@ -106,15 +104,15 @@ static VOID wiping_ends_only_when_nothing_is_readable ()
 		{
 			case 0:
 			case 1:
-				setencrypted_under_test (TRUE);
+				protect_under_test (TRUE);
 				break;
 
 			case 2:
-				setencrypted_under_test (FALSE);
+				protect_under_test (FALSE);
 				break;
 
-			case 3:
-				setwiped_under_test (test_random () % 2);
+			case 3: // version 3.5.3.4 or a security policy
+				pc.wipe = test_random () % 2;
 				break;
 
 			case 4:
@@ -155,30 +153,55 @@ static VOID two_restarts_complete_the_switch ()
 {
 	pc_new ();
 
-	setencrypted_under_test (TRUE);
+	protect_under_test (TRUE);
 	endswitch_under_test ();
 
-	CHECK (pc.wipe && pc.encrypt && !iswiped_under_test () && isencrypted_under_test (), L"after the click: wipe %u, encrypt %u", pc.wipe, pc.encrypt);
+	CHECK (pc.wipe && pc.encrypt && isprotected_under_test (), L"after the click: wipe %u, encrypt %u", pc.wipe, pc.encrypt);
 
 	pc_restart ();
 	endswitch_under_test ();
 
-	CHECK (pc.wipe && pc.is_encrypting && !iswiped_under_test (), L"after one restart: wipe %u, encrypting %d", pc.wipe, pc.is_encrypting);
+	CHECK (pc.wipe && pc.is_encrypting && isprotected_under_test (), L"after one restart: wipe %u, encrypting %d", pc.wipe, pc.is_encrypting);
 
 	pc_restart ();
 	endswitch_under_test ();
 
-	CHECK (!pc.wipe && pc.encrypt && !pc.saved && !pc.is_readable, L"after two restarts: wipe %u, encrypt %u, readable %d", pc.wipe, pc.encrypt, pc.is_readable);
+	CHECK (!pc.wipe && pc.encrypt && !pc.saved && !pc.is_readable && isprotected_under_test (), L"after two restarts: wipe %u, encrypt %u, readable %d", pc.wipe, pc.encrypt, pc.is_readable);
 }
 
-static VOID choices_of_the_user_stay ()
+// the tick in the menu is off only when nothing is on, and one click switches everything off
+static VOID nothing_stays_on_unseen ()
 {
-	ULONG wipe;
+	LSTATUS status;
+
+	pc_new ();
+	pc.wipe = test_random () % 2;
+	pc.encrypt = test_random () % 2;
+
+	if (test_random () % 2)
+		protect_under_test (TRUE);
+
+	for (ULONG64 i = test_range (0, 3); i; i--)
+	{
+		pc_restart ();
+		endswitch_under_test ();
+	}
+
+	CHECK (!isprotected_under_test () == (!pc.wipe && !pc.encrypt), L"wipe %u, encrypt %u, but shown as %d", pc.wipe, pc.encrypt, isprotected_under_test ());
+
+	pc.failing = (test_random () % 2) ? 2 : 0;
+	status = protect_under_test (FALSE);
+
+	CHECK (status != ERROR_SUCCESS || (!pc.wipe && !pc.encrypt && !pc.saved), L"no error, but wipe %u, encrypt %u", pc.wipe, pc.encrypt);
+}
+
+static VOID wiping_of_others_stays ()
+{
 	LSTATUS status;
 
 	pc_new ();
 	pc.encrypt = test_random () % 2;
-	setwiped_under_test (TRUE);
+	pc.wipe = TRUE; // by version 3.5.3.4 or a security policy
 
 	for (ULONG i = 0; i < 5; i++)
 	{
@@ -186,22 +209,21 @@ static VOID choices_of_the_user_stay ()
 		endswitch_under_test ();
 	}
 
-	CHECK (pc.wipe && iswiped_under_test (), L"the app switched off wiping that the user chose%s", L"");
+	CHECK (pc.wipe && isprotected_under_test (), L"the app switched off wiping that it did not switch on%s", L"");
 
-	// a click that fails changes nothing
+	// a click that fails starts nothing
 	pc_new ();
-	pc.encrypt = FALSE;
 	pc.failing = 2;
-	wipe = pc.wipe;
-	status = setencrypted_under_test (TRUE);
+	status = protect_under_test (TRUE);
 
 	CHECK (status == ERROR_SUCCESS || (!pc.encrypt && !pc.saved), L"failed, but encrypt %u", pc.encrypt);
-	CHECK (status != ERROR_SUCCESS || (pc.encrypt && pc.wipe && pc.saved), L"no error, but encrypt %u, wipe %u, before %u", pc.encrypt, pc.wipe, wipe);
+	CHECK (status != ERROR_SUCCESS || (pc.encrypt && pc.wipe && pc.saved), L"no error, but encrypt %u, wipe %u", pc.encrypt, pc.wipe);
 }
 
 const TEST pagefile_tests[] = {
 	{L"N24", L"the last wipe ends only when nothing readable is left in the pagefile", wiping_ends_only_when_nothing_is_readable, 100000},
 	{L"N24", L"two restarts complete the switch to an encrypted pagefile", two_restarts_complete_the_switch, 1000},
-	{L"N24", L"wiping chosen by the user is never switched off", choices_of_the_user_stay, 1000},
+	{L"N24", L"the pagefile option shows whatever is on, and switches it off", nothing_stays_on_unseen, 1000},
+	{L"N24", L"wiping that the app did not switch on is left alone", wiping_of_others_stays, 1000},
 	{0},
 };

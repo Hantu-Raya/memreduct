@@ -137,8 +137,7 @@ VOID _app_report_show (
 		REPORT_LENGTH,
 		L"\r\nThese amounts are upper bounds on what each process could have in the pagefile, "
 		L"not measurements. Only the owning process can release its pagefile space by "
-		L"freeing or modifying (writing to) that memory, or exiting. "
-		L"\"Wipe pagefile at shutdown\" zeroes the file at every shutdown."
+		L"freeing or modifying (writing to) that memory, or exiting."
 	);
 
 	_r_show_message (hwnd, MB_OK | MB_ICONINFORMATION, _r_locale_getstring (IDS_PAGEFILE_REPORT), text);
