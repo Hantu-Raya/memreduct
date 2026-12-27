@@ -1,4 +1,4 @@
-Unreleased - Mem Reduct++, unofficial Windows 11 fork by Hantu-Raya
+v3.5.3.5 (27 December 2026) - Mem Reduct++, unofficial Windows 11 fork by Hantu-Raya
 
 \- "Wipe pagefile at shutdown" is now "Protect pagefile when the PC is off": Windows encrypts the pagefile, so shutting down takes no longer (starts after a restart)
 
