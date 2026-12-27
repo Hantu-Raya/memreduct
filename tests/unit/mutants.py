@@ -50,6 +50,11 @@ MUTANTS = [
     ("N23", "routine/src/rapp.c", "	if (update_info->is_cancelled)\n		return FALSE;\n", ""),
     ("N23", "routine/src/rapp.c", "	if (update_info->is_cancelled)\n		return STATUS_CANCELLED;\n", ""),
     ("N23", "routine/src/rapp.c", "		NtResumeThread (update_info->hthread, NULL);\n		NtClose (update_info->hthread);\n\n		update_info->hthread = NULL;\n	}\n}", "		NtTerminateThread (update_info->hthread, STATUS_CANCELLED);\n		NtClose (update_info->hthread);\n\n		update_info->hthread = NULL;\n	}\n}"),
+    ("N24", "src/pagefile.c", "	if (shutdown == before)\n		return;\n\n", ""),
+    ("N24", "src/pagefile.c", "if (_app_pagefile_getboot () >= shutdown)", "if (TRUE)"),
+    ("N24", "src/pagefile.c", "		_r_config_setlong64 (PAGEFILE_SWITCH, shutdown); // fast startup: wait for the next one", "		return;"),
+    ("N24", "src/pagefile.c", "	if (!_app_pagefile_isencrypted ())\n	{\n		_r_config_setlong64 (PAGEFILE_SWITCH, 0);\n		return;\n	}\n", ""),
+    ("N24", "src/pagefile.c", "	// the user's own choice from now on\n	if (status == ERROR_SUCCESS)\n		_r_config_setlong64 (PAGEFILE_SWITCH, 0);\n", ""),
 ]
 
 

@@ -365,6 +365,7 @@
     <ClCompile Include="src\main.c" />
     <ClCompile Include="src\memory.c" />
     <ClCompile Include="src\options.c" />
+    <ClCompile Include="src\pagefile.c" />
     <ClCompile Include="src\policy.c" />
     <ClCompile Include="src\process.c" />
     <ClCompile Include="src\areas.c" />
@@ -388,6 +389,7 @@
     <ClInclude Include="src\compat.h" />
     <ClInclude Include="src\memory.h" />
     <ClInclude Include="src\options.h" />
+    <ClInclude Include="src\pagefile.h" />
     <ClInclude Include="src\policy.h" />
     <ClInclude Include="src\process.h" />
     <ClInclude Include="src\areas.h" />

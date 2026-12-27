@@ -24,6 +24,7 @@ The fork adds:
 | `areas` | The table of memory areas: ini bit, name, suffix, log name, order |
 | `options` | The table of settings: ini key, default, allowed range |
 | `memory` | One measurement of the PC's memory; reads only what the caller asks for |
+| `pagefile` | Wiping or encrypting the pagefile: the Windows settings and the switch from one to the other |
 | `process` | The process list, the exclusion list, the per-process trim |
 | `tray` | Icon, tooltip, balloons, tray menu |
 | `window` | Main window, list, timer, menu bar and all commands |

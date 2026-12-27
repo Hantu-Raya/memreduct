@@ -7,6 +7,7 @@
 #include "clean.h"
 #include "memory.h"
 #include "options.h"
+#include "pagefile.h"
 #include "policy.h"
 #include "rapp.h"
 #include "areas.h"
@@ -56,9 +57,6 @@ static const ULONG row_labels[RowPagefiles] = {
 	IDS_ITEM_STANDBY, IDS_ITEM_MODIFIED, IDS_ITEM_FREE, // memory lists
 };
 
-#define APP_MM_KEY L"SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Memory Management"
-#define APP_MM_CLEARPAGEFILE L"ClearPageFileAtShutdown"
-
 static const struct
 {
 	ULONG id; // or the position, for a submenu
@@ -75,6 +73,7 @@ static const struct
 	{IDM_SKIPUACWARNING_CHK, IDS_SKIPUACWARNING_CHK, L""},
 	{IDM_CHECKUPDATES_CHK, IDS_CHECKUPDATES_CHK, L""},
 	{IDM_CLEARPAGEFILE_CHK, IDS_CLEARPAGEFILE_CHK, L""},
+	{IDM_ENCRYPTPAGEFILE_CHK, IDS_ENCRYPTPAGEFILE_CHK, L""},
 	{IDM_WEBSITE, IDS_WEBSITE, L""},
 	{IDM_CHECKUPDATES, IDS_CHECKUPDATES, L""},
 	{IDM_ABOUT, IDS_ABOUT, L"\tF1"},
@@ -99,6 +98,7 @@ static const ULONG menu_checks[] = {
 	IDM_SMARTSTANDBY_CHK,
 	IDM_PAGEFILEGUARD_CHK,
 	IDM_CLEARPAGEFILE_CHK,
+	IDM_ENCRYPTPAGEFILE_CHK,
 };
 
 // What each row shows. The list asks for these texts when it draws, see LVN_GETDISPINFO.
@@ -458,14 +458,6 @@ VOID _app_window_refresh ()
 // Commands
 //
 
-static BOOLEAN _app_window_isclearpagefile ()
-{
-	ULONG value = 0;
-	ULONG size = sizeof (value);
-
-	return (RegGetValueW (HKEY_LOCAL_MACHINE, APP_MM_KEY, APP_MM_CLEARPAGEFILE, RRF_RT_REG_DWORD, NULL, &value, &size) == ERROR_SUCCESS && value);
-}
-
 static BOOLEAN _app_window_ischecked (
 	_In_ ULONG menu_id
 )
@@ -500,7 +492,10 @@ static BOOLEAN _app_window_ischecked (
 			return !!_app_option_get (OptionGuardEnabled);
 
 		case IDM_CLEARPAGEFILE_CHK:
-			return _app_window_isclearpagefile ();
+			return _app_pagefile_iswiped ();
+
+		case IDM_ENCRYPTPAGEFILE_CHK:
+			return _app_pagefile_isencrypted ();
 	}
 
 	return FALSE;
@@ -573,11 +568,22 @@ static VOID _app_window_toggle (
 
 		case IDM_CLEARPAGEFILE_CHK:
 		{
-			ULONG value = is_enabled;
-			LSTATUS status = RegSetKeyValueW (HKEY_LOCAL_MACHINE, APP_MM_KEY, APP_MM_CLEARPAGEFILE, REG_DWORD, &value, sizeof (value));
+			LSTATUS status = _app_pagefile_setwiped (is_enabled);
 
 			if (status != ERROR_SUCCESS)
-				_r_show_errormessage (hwnd, NULL, status, APP_MM_CLEARPAGEFILE, ET_WINDOWS);
+				_r_show_errormessage (hwnd, NULL, status, NULL, ET_WINDOWS);
+
+			break;
+		}
+
+		case IDM_ENCRYPTPAGEFILE_CHK:
+		{
+			LSTATUS status = _app_pagefile_setencrypted (is_enabled);
+
+			if (status != ERROR_SUCCESS)
+				_r_show_errormessage (hwnd, NULL, status, NULL, ET_WINDOWS);
+			else if (is_enabled)
+				_r_show_message (hwnd, MB_OK | MB_ICONINFORMATION, _r_locale_getstring (IDS_ENCRYPTPAGEFILE_CHK), _r_locale_getstring (IDS_ENCRYPTPAGEFILE_NOTE));
 
 			break;
 		}
@@ -743,6 +749,7 @@ static VOID _app_window_command (
 		case IDM_SMARTSTANDBY_CHK:
 		case IDM_PAGEFILEGUARD_CHK:
 		case IDM_CLEARPAGEFILE_CHK:
+		case IDM_ENCRYPTPAGEFILE_CHK:
 		{
 			_app_window_toggle (hwnd, ctrl_id);
 			break;
@@ -981,6 +988,11 @@ INT_PTR CALLBACK _app_window_proc (
 			{
 				_r_menu_enableitem (GetMenu (hwnd), IDM_SKIPUACWARNING_CHK, FALSE, FALSE);
 				_r_menu_enableitem (GetMenu (hwnd), IDM_CLEARPAGEFILE_CHK, FALSE, FALSE);
+				_r_menu_enableitem (GetMenu (hwnd), IDM_ENCRYPTPAGEFILE_CHK, FALSE, FALSE);
+			}
+			else
+			{
+				_app_pagefile_endswitch ();
 			}
 
 			_app_tray_create (hwnd);
