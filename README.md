@@ -89,6 +89,6 @@ Official Henry++ binaries have GPG signature `memreduct.exe.sig` in application 
 - Fingerprint: D985 2361 1524 AB29 BE73 30AC 2881 20A7 5635 B5FD
 ---
 - Original author: [Henry++](https://github.com/henrypp) - [henrypp/memreduct](https://github.com/henrypp/memreduct)
-- Fork: [Hantu-Raya/memreduct](https://github.com/Hantu-Raya/memreduct) - report fork problems in [fork issues](https://github.com/Hantu-Raya/memreduct/issues)
+- Mem Reduct++ is made and maintained by [Hantu-Raya](https://github.com/Hantu-Raya) - [Hantu-Raya/memreduct](https://github.com/Hantu-Raya/memreduct) - report fork problems in [fork issues](https://github.com/Hantu-Raya/memreduct/issues)
 ---
 (c) 2011-2026 Henry++. Fork changes are released under the same [GPL-3.0 license](LICENSE).
