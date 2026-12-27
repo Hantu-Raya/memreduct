@@ -15,7 +15,8 @@
 #define PAGEFILE_SHUTDOWN_KEY L"SYSTEM\\CurrentControlSet\\Control\\Windows"
 #define PAGEFILE_SHUTDOWN L"ShutdownTime"
 
-// The last clean shutdown before encryption was switched on; 0 when no switch is going on.
+// The last clean shutdown before the step that is going on; 0 when no switch is going on. Negative in
+// the second step, when Windows encrypts already and wipes once more.
 #define PAGEFILE_SWITCH L"PagefileEncryptedAfter"
 
 static BOOLEAN _app_pagefile_get (
@@ -128,6 +129,7 @@ VOID _app_pagefile_endswitch ()
 {
 	LONG64 before = _r_config_getlong64 (PAGEFILE_SWITCH, 0);
 	LONG64 shutdown;
+	BOOLEAN is_second = (before < 0);
 
 	if (!before)
 		return;
@@ -139,15 +141,24 @@ VOID _app_pagefile_endswitch ()
 		return;
 	}
 
-	// Two things must have happened: a clean shutdown, which wiped the pagefile, and after it a real
-	// restart, which made the key. A crash is no shutdown, and fast startup is no restart.
+	// Each step needs a clean shutdown, which wipes, and after it a real restart, which makes a key. A
+	// crash is no shutdown, and fast startup is no restart.
 	shutdown = _app_pagefile_getshutdown ();
 
-	if (shutdown == before)
+	if (shutdown == (is_second ? -before : before))
 		return;
 
-	if (_app_pagefile_getboot () >= shutdown)
+	if (_app_pagefile_getboot () < shutdown)
+	{
+		_r_config_setlong64 (PAGEFILE_SWITCH, is_second ? -shutdown : shutdown); // fast startup: wait for the next one
+		return;
+	}
+
+	// Windows does not wipe the pages that are in use when it shuts down. After the first step those
+	// still hold what was written before encryption; at the next shutdown all pages in use are
+	// encrypted ones, so that wipe leaves nothing readable.
+	if (is_second)
 		_app_pagefile_setwiped (FALSE);
 	else
-		_r_config_setlong64 (PAGEFILE_SWITCH, shutdown); // fast startup: wait for the next one
+		_r_config_setlong64 (PAGEFILE_SWITCH, -shutdown);
 }

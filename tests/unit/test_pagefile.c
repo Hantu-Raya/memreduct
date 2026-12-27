@@ -70,7 +70,9 @@ static VOID pc_restart ()
 	pc.clock += test_range (1, 100000);
 	pc.shutdown = pc.clock;
 
-	if (pc.wipe)
+	// Windows does not wipe the pages that are in use when it shuts down. Only while it encrypts are
+	// those pages encrypted ones.
+	if (pc.wipe && pc.is_encrypting)
 		pc.is_readable = FALSE;
 
 	pc_start ();
@@ -149,7 +151,7 @@ static VOID wiping_ends_only_when_nothing_is_readable ()
 	}
 }
 
-static VOID one_restart_completes_the_switch ()
+static VOID two_restarts_complete_the_switch ()
 {
 	pc_new ();
 
@@ -161,7 +163,12 @@ static VOID one_restart_completes_the_switch ()
 	pc_restart ();
 	endswitch_under_test ();
 
-	CHECK (!pc.wipe && pc.encrypt && !pc.saved && !pc.is_readable, L"after the restart: wipe %u, encrypt %u, readable %d", pc.wipe, pc.encrypt, pc.is_readable);
+	CHECK (pc.wipe && pc.is_encrypting && !iswiped_under_test (), L"after one restart: wipe %u, encrypting %d", pc.wipe, pc.is_encrypting);
+
+	pc_restart ();
+	endswitch_under_test ();
+
+	CHECK (!pc.wipe && pc.encrypt && !pc.saved && !pc.is_readable, L"after two restarts: wipe %u, encrypt %u, readable %d", pc.wipe, pc.encrypt, pc.is_readable);
 }
 
 static VOID choices_of_the_user_stay ()
@@ -194,7 +201,7 @@ static VOID choices_of_the_user_stay ()
 
 const TEST pagefile_tests[] = {
 	{L"N24", L"the last wipe ends only when nothing readable is left in the pagefile", wiping_ends_only_when_nothing_is_readable, 100000},
-	{L"N24", L"one restart completes the switch to an encrypted pagefile", one_restart_completes_the_switch, 1000},
+	{L"N24", L"two restarts complete the switch to an encrypted pagefile", two_restarts_complete_the_switch, 1000},
 	{L"N24", L"wiping chosen by the user is never switched off", choices_of_the_user_stay, 1000},
 	{0},
 };

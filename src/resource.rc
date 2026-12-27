@@ -357,7 +357,7 @@ STRINGTABLE
 	IDS_PAGEFILEGUARD_CHK "Do not flush modified pages when pagefile is %u%% full"
 	IDS_CLEARPAGEFILE_CHK "Wipe pagefile at shutdown (slower shutdown)"
 	IDS_ENCRYPTPAGEFILE_CHK "Encrypt pagefile instead of wiping it (no slower shutdown)"
-	IDS_ENCRYPTPAGEFILE_NOTE "Restart the PC to start encrypting the pagefile. That restart wipes the old contents one last time, so it takes longer. After that there is nothing left to wipe."
+	IDS_ENCRYPTPAGEFILE_NOTE "Restart the PC to start encrypting the pagefile. This restart and the next one also wipe the old contents, so both take longer. After that there is nothing left to wipe."
 }
 
 //
