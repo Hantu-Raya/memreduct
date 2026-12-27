@@ -1,3 +1,37 @@
+Unreleased - Mem Reduct++, unofficial Windows 11 fork by Hantu-Raya
+
+\- much less processor time: on a quiet PC a hidden app and the taskbar work it causes use over 100 times less, an open window about 20 times less (measured with a taskbar replacement, not with Explorer)
+
+\- fixed automatic cleaning stopping when the clock was set back
+
+\- fixed a memory leak of about 62 bytes each time a text without a translation was shown
+
+\- fixed cleaning that could start by itself when a colour, font or the window size changed
+
+\- fixed "Clean when above" 0% or 100% being shown as disabled; the range is now 1 to 99%
+
+\- fixed "-clean" waiting forever for a message box in scheduled tasks; it now returns exit code 0
+
+\- fixed the cleaning result in Arabic and Kazakh, which did not show the amount
+
+\- fixed settings edited by hand (such as "90%") being read as 0
+
+\- fixed working set exclusions leaving out Windows services; ".exe" is now optional in the list
+
+\- fixed the tray icon missing after the exe was moved, and its menu ticks being out of date
+
+\- an update that is interrupted, also by a power loss, never leaves a damaged program; updates work in the root of a drive
+
+\- when cleaning does not get memory use below the limit, it is repeated less often (30 seconds up to 10 minutes)
+
+\- the result shows memory released from the standby list, and why the modified page list was skipped
+
+\- a hotkey without Ctrl or Alt is not accepted any more, except the function keys
+
+\- one source file became 14 modules, with property tests and proofs
+
+
+
 v3.5.3.3 (11 October 2026) - Mem Reduct++, unofficial Windows 11 fork by Hantu-Raya
 
 \- fixed a crash when an update finished downloading: the update dialog read page data from the stack of a background thread that had already exited (routine library)

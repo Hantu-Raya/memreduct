@@ -1,6 +1,36 @@
 # Testing
 
-There is no unit-test framework and no CI. Evidence comes from the `/WX` [build](BUILD.md) plus driving the real app with the scripts in `tests/`.
+Three layers, from fast to slow. There is no CI.
+
+| Layer | Command (repo root) | Time | Needs |
+|---|---|---|---|
+| Property tests | `tests\unit\run.bat` | 25 s | nothing else |
+| Proofs | `tests\proofs\run.bat <cbmc.exe>` | 5 min | [CBMC](https://github.com/diffblue/cbmc/releases) 6.11, Python |
+| The real app | [Live probes](#live-probes-testslive) | minutes | an elevated prompt |
+
+Run the property tests after every change to `src/`. They clean nothing and write only to `x64\Tests`.
+
+## Property tests (`tests\unit\`)
+
+Each rule is checked on many random inputs, with fake Windows calls where the real ones would change the PC. The first column of the output names the bug the rule would have caught: `F..` and `U..` are bugs found before (fork, upstream), `N..` were found while writing the rules.
+
+- A failure prints its seed. `tests\unit\run.bat tools\msvc <seed> "<part of the rule>"` repeats it.
+- **Fixing a bug:** write the rule first and see it fail. Then add the bug to the list in `mutants.py`.
+- `python tests\unit\mutants.py` puts every known bug back, one at a time, and requires its rule to fail (5 minutes). A rule that never failed proves nothing.
+
+18 of the fork's 26 known bugs have a rule. Of the 59 older bugs in Henry++'s history only three do (#191, #262, #312). These fork bugs have none:
+
+| Bug | Check |
+|---|---|
+| F01 tray menu did nothing, F12 second start, F13 restart as the user, F22 and F23 update dialog | the live probes and [`selfupdate_test.ps1`](#replacing-the-installed-exe) |
+| F09 `VERSION` named a file that did not exist | [RELEASING](RELEASING.md) |
+| F16 a manifest over 4 GB, F21 `sign_version.py` and the app disagree about a manifest | Code review; a test would need the signing key |
+
+## Proofs (`tests\proofs\`)
+
+CBMC reads the real functions from `src/` and tries **every** input, or shows one that breaks the rule. `run.py` also plants a bug for most proofs and requires a counterexample.
+
+What a proof does not cover: `stub/routine.h` stands in for Windows, the buffers have the sizes written in the proof, and the rest of the module around the proven functions is only tested.
 
 ## Safety
 
@@ -76,6 +106,7 @@ Run from the repo root. Script names below are in `tests\live\`.
 | Update dialog | `python tests\live\update_probe.py` (the dialog must stay open) |
 | Self-update | [`selfupdate_test.ps1`](#replacing-the-installed-exe); for `/D=` handling or showing a running original, `audit_fix_tests.ps1` |
 | Update signature or hash checks | [Signed-update harness](#signed-update-harness) |
+| `policy`, `text`, `options`, `memory`, `process`, `update` | [Property tests](#property-tests-testsunit) and [proofs](#proofs-testsproofs) |
 | Row colours, report, About | Screenshot the real window. Colour checks are visual only. |
 
 ## Command IDs
@@ -90,6 +121,8 @@ Run from the repo root. Script names below are in `tests\live\`.
 | 171 | Tray Exit |
 | 180–187 | Clean one cleaning area, without confirmation (180 working set, 183 modified page list, 184 standby list) |
 | 188 | Pagefile report |
+| 2000 + n | Clean when above n percent, 1–99 |
+| 3000 + n | Clean every n minutes, 1–1440 |
 
 103 and 165, and so `ui_latency.py`, first ask for confirmation unless `IsShowReductConfirmation` is `false`. Nothing is cleaned, and no timing means anything, until you answer Yes. Ticking "Do not ask again" changes the ini.
 
@@ -229,4 +262,4 @@ python tests\updater\ui_verify.py
 
 ## Untested
 
-Tested only on Windows 11 Enterprise 25H2 (26200) with two pagefiles. Windows 10, many-pagefile machines and real taskbar mouse clicks are untested.
+Tested only on Windows 11 Enterprise 25H2 (26200) with two pagefiles. Windows 10, many-pagefile machines and real taskbar mouse clicks are untested. The tray rules were measured with a taskbar replacement; that the tooltip is refreshed on hover in Explorer's own taskbar is not tested.

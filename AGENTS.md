@@ -18,8 +18,9 @@ From the repo root, in PowerShell.
 ```powershell
 powershell -NoProfile -c "cmd /c .\build_portable.bat"   # build
 python sign_version.py verify <key.pem>                  # check VERSION's signature
+tests\unit\run.bat                                      # property tests, after every change to src/
 bin\64\memreduct.exe                                     # run in the tray
-bin\64\memreduct.exe -clean                              # headless clean of configured areas; -clean:full for all
+bin\64\memreduct.exe -clean                              # clean the default areas and exit; -clean:full for all
 omp -p --no-session --model openai-codex/gpt-6.1-sol --thinking medium --tools=read,grep,glob,find "<question>"   # second opinion
 ```
 
@@ -32,7 +33,7 @@ Consult the second model (gpt-6.1-sol, medium) with the `omp` line above. Withou
 - Push, tag and release only when the user asks. [RELEASING](docs/RELEASING.md#remotes-and-permission)
 - Never commit a `.pem`. [RELEASING](docs/RELEASING.md#signing)
 - Never run `git clean` with `-x` or `-X`: `-fdx` deletes `tools/`, `local/` and `.scratch/`, and `-ffdx` deletes `routine/` too. [BUILD](docs/BUILD.md#get-the-sources)
-- The clean worker thread must not touch UI or config. [ARCHITECTURE](docs/ARCHITECTURE.md#cleaning)
+- Only the timer may start an automatic clean, and the clean worker touches only its job: no UI, config or text. [ARCHITECTURE](docs/ARCHITECTURE.md#cleaning)
 - Pass `TRUE` as the last argument of `_r_menu_popup`, or no `WM_COMMAND` is sent. [ARCHITECTURE](docs/ARCHITECTURE.md#routine-api-traps)
 - Update dialog pages never live on the stack. [ARCHITECTURE](docs/ARCHITECTURE.md#routine-api-traps)
 - Keep `APP_STORAGE_NAME`, or users lose settings and autorun. [ARCHITECTURE](docs/ARCHITECTURE.md#identity-and-attribution)

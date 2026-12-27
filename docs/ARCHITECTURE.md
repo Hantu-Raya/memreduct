@@ -12,35 +12,64 @@ The fork adds:
 - a pagefile guard, "wipe pagefile at shutdown", ISLC-style smart standby purge, and working-set exclusions;
 - updates from this fork, with a self-installing release exe.
 
+## Modules
+
+`src/` is one module per file. The header says what a caller needs to know; the `.c` file hides the rest.
+
+| Module | What it hides |
+| --- | --- |
+| `main` | Start-up and the three roles: update, command-line clean, tray app |
+| `policy` | **When** to clean and when to update the tray icon. Pure: no clock, settings or Windows calls |
+| `clean` | **How** to clean: the worker thread, the Windows calls, the result |
+| `areas` | The table of memory areas: ini bit, name, suffix, log name, order |
+| `options` | The table of settings: ini key, default, allowed range |
+| `memory` | One measurement of the PC's memory; reads only what the caller asks for |
+| `process` | The process list, the exclusion list, the per-process trim |
+| `tray` | Icon, tooltip, balloons, tray menu |
+| `window` | Main window, list, timer, menu bar and all commands |
+| `settings` | The settings pages, from tables of control and option |
+| `report` | The pagefile report |
+| `update` | Self-update: command line, check, file replacement with rollback |
+| `shell` | Starting a program as the signed-in user |
+| `text` | Filling values into translated texts |
+
+To add a memory area, add a row in `areas.c`, a case in `_app_clean_area` and the menu ids. To add a setting, add a row in `options.c`, and one in `settings.c` or `window.c` to show it.
+
 ## Data flow
 
 ```text
-wWinMain (src/main.c)
-  -> _app_selfupdate()       "/u /S /D=<dir>": install this exe over <dir>, relaunch, exit
-  -> _r_app_initialize()     routine: mutex "memreduct", config, -clean/-help args (_app_parseargs)
-  -> _r_app_createwindow()   IDD_MAIN dialog, DlgProc; routine wraps it (_r_app_maindlgproc)
+wWinMain (main.c)
+  -> _app_update_run()       "/u /S /D=<dir>": install this exe over <dir>, relaunch, exit
+  -> _r_app_initialize()     routine: mutex "memreduct", config, -clean/-help (_app_parseargs)
+  -> _r_app_createwindow()   IDD_MAIN dialog, _app_window_proc; routine wraps it (_r_app_maindlgproc)
   -> _r_wnd_message_callback()
 
-DlgProc
-  WM_INITDIALOG   privileges, SetTimer(UID, 1000 ms) -> _app_timercallback
-  timer           _app_getmemoryinfo/_ex -> auto clean / smart standby -> tray icon -> listview rows
-  WM_COMMAND      menus, Clean button, tray menu (via _r_menu_popup(..., TRUE)), IDM_CLEAN_* per cleaning area
-  RM_TRAYICON     WM_APP+11; click actions TrayActionDc/TrayActionMc; WM_CONTEXTMENU builds the tray menu
-  RM_CLEANDONE    WM_APP+0x100; worker hands its context back to the UI thread
+timer (window.c)             1 s while the window is open, 5 s while it is hidden
+  -> _app_memory_query()     only what is needed now
+  -> _app_policy_getclean()  -> _app_clean_start()
+  -> _app_tray_update()      -> _app_policy_gettrayupdate() -> Shell_NotifyIcon, only when needed
+  -> list rows               only values that changed are drawn
 ```
+
+- Only the timer can start an automatic clean. `_app_window_refresh` (colours, font, DPI, language) never does.
+- **Tray updates are expensive for the taskbar, not for us.** Each one cost the taskbar about 20 million cycles where it was measured, so the icon is sent only when its number or colour changes. The tooltip is refreshed while the pointer is on the icon. Explorer reports that with a message; for a taskbar replacement (`Shell_TrayWnd` belongs to another process than the desktop) the app looks whether the pointer is on the taskbar.
+- The list draws its own changed values (`_app_window_drawchanges`), because Windows draws every group heading again whenever it draws one row.
+- `IDM_TRAY_EXIT` (171) is sent by the updater of a newer version. Never renumber it.
+- Menu ids of "Clean when above" and "Clean every" are `IDX_TRAY_POPUP_1` / `_2` + the value itself.
 
 ## Cleaning
 
 ```text
-_app_memoryclean (UI)  -> APP_CLEAN_CONTEXT snapshot (mask, flags, exclusions, guard %)
-                       -> CreateThread(_app_memoryclean_thread) -> _app_memoryclean_perform (native calls only)
-                       -> PostMessage(RM_CLEANDONE) -> _app_memoryclean_finish (UI: stats, popup, log, free)
+_app_clean_start (window thread)  -> APP_CLEAN_JOB: areas, exclusions, guard percent
+                                  -> worker thread: _app_clean_perform (Windows calls only)
+                                  -> PostMessage(RM_CLEANDONE) -> _app_clean_finish: stats, balloon, log
 ```
 
-- `config.is_cleaning` is a `volatile LONG`. `InterlockedCompareExchange` is the real claim; a plain read is only an early-out. With no HWND (command-line clean) or a failed `CreateThread`, the clean runs perform + finish inline.
-- The worker must not touch UI or config. Settings are captured into the context first. The only exception is the guard note's `_r_locale_getstring`.
-- `StatisticLastReduct` (ini) drives interval/usage auto-clean. Non-smart cleans write it at start and finish. `SOURCE_SMART` never writes it.
-- `IDM_CLEAN_*` dropdown items use `SOURCE_CMDLINE` on purpose: no confirmation, and command-line style result reporting.
+- One job has one owner at a time. The worker reads and writes only its job: no window, settings, text or log.
+- `is_busy` is claimed with `InterlockedCompareExchange` and released before the result is shown, so an open message box does not block the next clean. Without a window (command line), or when no thread can be started, the clean runs in place.
+- `StatisticLastReduct` (ini) is the time of the last clean, written when it finishes. `CleanSmart` never writes it, or it would postpone the scheduled clean.
+- A saved time later than now means the clock was set back; it counts as long ago.
+- When cleaning does not get below the limit, the wait doubles from 30 seconds to 10 minutes.
 
 ## Updates and self-install
 
@@ -49,10 +78,10 @@ The updater is routine's `rapp.c`.
 1. `_r_update_check` fetches `APP_UPDATE_URL`, which is this repo's `VERSION`.
 2. It compares versions with `_r_str_versioncompare` (4 parts, so `3.5.3.1 < 3.5.3.2`).
 3. It downloads the app entry to `<cache>\update-memreduct-*.exe`, checks it (see [Update authentication](#update-authentication)), and runs it elevated as `/u /S /H=<sha256> /D=<install dir>` (`/H=` since 3.5.3.2; `/D=` stays last).
-4. `_app_selfupdate` then:
-   - takes the last ` /D=` and requires an existing absolute folder short enough for `<dir>\memreduct.exe.old`; anything else is a no-op that still exits;
+4. `_app_update_run` then:
+   - takes the last ` /D=` and requires an existing absolute folder short enough to add a file name; anything else shows an error and exits;
    - posts `IDM_TRAY_EXIT` to the copy whose image is in that dir (window prop = `APP_NAME` or `APP_STORAGE_NAME`), terminating it if it is still running after 15 s;
-   - renames the installed exe to `.old`, copies itself in, and rolls back on failure; if the rollback fails too it keeps `.old`, says where, and doesn't relaunch;
+   - copies itself to `.new`, renames the installed exe to `.old` and `.new` to the exe, and rolls back on failure; if the rollback fails too it keeps `.old`, says where, and doesn't relaunch. A complete copy exists at every moment, which `tests/proofs/update.c` proves;
    - relaunches through the desktop shell (`IShellDispatch2::ShellExecute`), so the app runs as the signed-in user and re-elevates through its skip-UAC task. It falls back to a direct `ShellExecuteW`.
 
 Activating a running instance also matches the `APP_STORAGE_NAME` title/prop (routine `_r_app_initialize`), so starting Mem Reduct++ while the original Mem Reduct runs shows that window.
@@ -64,7 +93,7 @@ Implemented in routine, enabled by `APP_UPDATE_PUBKEY` in `app.h` (raw P-256 X||
 - `VERSION` must end with `signature=<r||s hex>`, an ECDSA P-256/SHA-256 signature over the ASCII text before it (the CR of each CRLF removed). `_r_update_verifymanifest` rejects anything else: no signature, a lone CR, non-ASCII, text after the signature (other than its `;` and whitespace), or more than 64 KiB. Unsigned manifests (all before 3.5.3.2) are ignored.
 - Each record is `name=version|url|sha256`; only data files may omit the hash (the `language` record does). Installer records without a hash are refused.
 - `_r_update_verifyfile` hashes the download through a handle that denies write/delete/rename. `_r_update_install` holds that handle until the elevated process starts and passes the hash as `/H=`. A mismatch deletes the file and shows `STATUS_INVALID_IMAGE_HASH`.
-- `_app_selfupdate` with `/H=` pins its own file the same way and re-checks it before closing the old copy, keeping the pin through the copy. Without `/H=` (callers before 3.5.3.2) it uses the old path; keep that working.
+- `_app_update_run` with `/H=` pins its own file the same way and re-checks it before closing the old copy, keeping the pin through the copy. Without `/H=` (callers before 3.5.3.2) it uses the old path; keep that working. A `/H=` that is not 64 hex digits is refused.
 - `_r_crypt_getfilehash` returns a hash only after a clean end of file.
 
 ## Platform and elevation
@@ -74,16 +103,15 @@ Windows 11 x64. Cleaning needs admin; the manifest is `asInvoker`, and elevation
 ## Key directories and files
 
 - `src/`: the app.
-  - `main.c` holds everything (UI, timer, cleaning, memory queries, report, self-update): `wWinMain`, `_app_selfupdate`, `DlgProc`, `_app_timercallback`, `_app_memoryclean*`, `_app_getmemoryinfo_ex`, `_app_showpagefilereport`.
-  - `main.h` holds masks, row/group indices and contexts.
+  - One module per file, see [Modules](#modules).
   - `app.h` holds the identity and fork overrides: version (`APP_VERSION` + `APP_VERSION_RES`), names, fork URLs.
-  - `compat.h` holds SDK/routine gaps (mount manager, memory-list structs).
+  - `compat.h` holds what the SDK and routine lack (memory-list structs, device flags).
   - Also `resource.h`, `resource.rc` and `res/manifest.xml`.
-- `routine/src/`: the helper library, compiled into the exe. It provides `routine.c/.h` (strings, objects, memory, NT wrappers, listview/menu helpers), `rapp.c/.h` (app lifecycle, config and config paths, locale, autorun, updater `_r_update_*`), `rconfig.h` (feature switches, defaults) and `ntapi.h`.
-- `bin/i18n/*.ini` + `bin/memreduct.lng`: localization (UTF-16LE, CRLF). `.lng` is generated by Henry++'s `builder`, which is absent here, so don't hand-edit it. New strings fall back to the English in `resource.rc`.
+- `routine/src/`: the helper library, compiled into the exe. It provides `routine.c/.h` (strings, objects, memory, NT wrappers, listview/menu helpers), `rapp.c/.h` (app lifecycle, config and config paths, locale, autorun, updater `_r_update_*`), `rconfig.h` (feature switches, defaults) and `ntapi.h`. It holds only what this app uses ([ADR 0006](adr/0006-routine-holds-only-what-the-app-uses.md)).
+- `bin/i18n/*.ini` + `bin/memreduct.lng`: localization (UTF-16LE, CRLF). `.lng` is generated by Henry++'s `builder`, which is absent here. If a text must be corrected, make the same change in the `.ini` and the `.lng`. New strings fall back to the English in `resource.rc`.
 - `README.md`: attribution header, fork-additions list, ini key table, download/update docs.
 - `images/`: README screenshots.
-- `tests/`: probe, deploy and end-to-end scripts ([TESTING](TESTING.md)).
+- `tests/`: property tests, proofs, probe, deploy and end-to-end scripts ([TESTING](TESTING.md)).
 - `local/evidence/` (ignored by git, this PC only): audit reports and pagefile experiments.
 
 ## Identity and attribution
@@ -103,9 +131,10 @@ Identity macros in `src/app.h`:
 Each has caused a real bug here.
 
 - `_r_menu_popup (menu, hwnd, pt, is_sendmessage)` uses `TPM_RETURNCMD`. It only sends `WM_COMMAND` when the last argument is `TRUE`.
-- `_r_listview_setitem` applies image, group and lParam only for subitem 0. `I_DEFAULT` (-8) means unchanged; lParam 0 is a real value. Row colours read the subitem-0 lParam (see `_app_setrow`).
+- `_r_listview_setitem` applies image, group and lParam only for subitem 0. `I_DEFAULT` (-8) means unchanged; lParam 0 is a real value.
 - `_r_update_navigate (info, buttons, flags, icon, title, content, …)`: the icon comes before the title. Swapping them makes `TaskDialogIndirect` fail with 0x80070715 and the dialog closes itself.
 - Update dialog pages (`_r_update_navigate`) live in `R_UPDATE_INFO.page_config`/`page_content` (two alternating slots), never on the stack. The task dialog re-reads a page's `TASKDIALOGCONFIG` after `TDM_NAVIGATE_PAGE` returns. Pages sent from the check/download threads crashed 3.5.3.1 once those threads had exited (dump: UI thread reading `dwFlags` from a freed stack). Copy any caller text into the slot.
+- `_r_sys_setprocessprivilege (…, FALSE)` removes a privilege for good; use `RtlAdjustPrivilege` to switch one on and off.
 - `_r_show_confirmmessage` returns TRUE without asking once its config key is FALSE.
 
 ## Code conventions
@@ -120,7 +149,8 @@ There is no linter or formatter. Match the surrounding style by hand.
   - `PR_STRING` from `_r_config_getstring_ex` and similar is reference-counted; release it with `_r_obj_dereference`.
   - `_r_locale_getstring` returns a borrowed `LPWSTR`; never free it.
   - `_r_str_*` capacities are in WCHARs (`RTL_NUMBER_OF`), while `R_STRING.length` and `UNICODE_STRING.Length` are in bytes.
-- Config: `_r_config_get*_ex (key, default, NULL)` / `_r_config_set*_ex (key, value, NULL)`, in section `[memreduct]`. Setters write the ini immediately. New ini keys belong in the README table.
+- Settings: `_app_option_get/_set/_toggle` for numbers, colours and yes/no. Never read such a key with `_r_config_*` directly: routine remembers the default of the first call. Setters write the ini immediately. New ini keys belong in the README table.
+- Translated texts with `%s` or `%u` go through `_app_text_format`, never through a `printf` function: anyone can edit a language file.
 - UI text: add an `IDS_*` to `resource.h` and an English string to `resource.rc`, then call `_r_locale_getstring (IDS_*)`.
 - NT definitions missing from the SDK or routine go in `src/compat.h`.
 
