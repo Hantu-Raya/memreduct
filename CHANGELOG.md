@@ -1,4 +1,4 @@
-Unreleased - Mem Reduct++, unofficial Windows 11 fork by Hantu-Raya
+v3.5.3.4 (27 December 2026) - Mem Reduct++, unofficial Windows 11 fork by Hantu-Raya
 
 \- much less processor time: on a quiet PC a hidden app and the taskbar work it causes use over 100 times less, an open window about 20 times less (measured with a taskbar replacement, not with Explorer)
 
