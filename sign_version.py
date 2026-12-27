@@ -2,12 +2,14 @@
 
 Installed copies only accept an update when VERSION carries a valid ECDSA P-256 signature from
 the key built into the app (APP_UPDATE_PUBKEY in src/app.h) and the downloaded release exe
-matches the SHA-256 listed for it.
+matches the SHA-256 listed for it. The same holds for the language file.
 
   python sign_version.py genkey  <private.pem>          create a key pair, print the C public key
   python sign_version.py pubkey  <private.pem>          print the C public key again
   python sign_version.py release <private.pem> <version> <release exe>
-        rewrite VERSION: memreduct=<version>|<asset url>|<sha256>; keep other records; sign
+        rewrite VERSION and sign it: memreduct=<version>|<asset url>|<sha256> and
+        language=<timestamp>|<url>|<sha256> for bin/memreduct.lng as committed in the tag
+        v<version>, so tag first; other records are kept, but need a hash as well
   python sign_version.py verify  <private.pem|public.pem> verify VERSION as the app would
 
 Keep the private key out of the repository. Losing it means installed copies can no longer be
@@ -18,13 +20,15 @@ Signed bytes: everything in VERSION before the last "signature=", with the CR of
 character, or anything but whitespace after the signature makes the app reject the file. The
 record is "signature=<128 hex chars: r || s>;". `verify` applies exactly the app's rules.
 """
-import hashlib, pathlib, re, sys
+import hashlib, pathlib, re, subprocess, sys
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec, utils
 
 ROOT = pathlib.Path(__file__).resolve().parent
 VERSION = ROOT / "VERSION"
 REPO_URL = "https://github.com/Hantu-Raya/memreduct"
+RAW_URL = "https://raw.githubusercontent.com/Hantu-Raya/memreduct"
+LANGUAGE = "bin/memreduct.lng"
 
 
 def load_key(path):
@@ -88,6 +92,23 @@ def verify(key, text):
         return False
 
 
+def language_record(tag):
+    """The language record for the file as committed in the tag, which is what the URL serves."""
+    git = subprocess.run(["git", "show", f"{tag}:{LANGUAGE}"], cwd=ROOT, capture_output=True)
+    if git.returncode:
+        sys.exit(f"cannot read {LANGUAGE} from the tag {tag}: {git.stderr.decode(errors='replace').strip()}")
+    # the app reads its installed version from the same place, see _r_locale_getversion
+    m = re.search(r"^\[Russian\]\r?\n(?:(?!\[).*\n)*?000=(\d+)\r?$", git.stdout.decode("utf-16"), re.M)
+    if not m:
+        sys.exit(f"{LANGUAGE} has no timestamp (000= in the section [Russian])")
+    return f"language={m.group(1)}|{RAW_URL}/{tag}/{LANGUAGE}|{hashlib.sha256(git.stdout).hexdigest()}"
+
+
+def has_hash(record):
+    """The app refuses to download anything that has no hash."""
+    return re.fullmatch(r"[^=|]+=[^|]+\|[^|]+\|[0-9a-fA-F]{64}", record) is not None
+
+
 def read_version():
     # bytes, not read_text: no newline translation, exactly what the app receives
     return VERSION.read_bytes().decode("ascii")
@@ -119,14 +140,16 @@ def main(argv):
         else:
             sys.exit("VERSION has a malformed signature record; fix it by hand first")
         records = [r.strip() for r in body.split(";") if r.strip()]
-        if not any(r.startswith("memreduct=") for r in records):
-            records.insert(0, "memreduct=")
-        records = [f"memreduct={version}|{url}|{sha}" if r.startswith("memreduct=") else r for r in records]
+        records = [r for r in records if not r.startswith(("memreduct=", "language="))]
+        records = [f"memreduct={version}|{url}|{sha}", language_record(f"v{version}")] + records
+        for r in records:
+            if not has_hash(r):
+                sys.exit(f"this record has no SHA-256, so the app would refuse it: {r}")
         text = sign(key, "".join(r + ";\n" for r in records))
         if not verify(key, text):
             sys.exit("internal error: the signed VERSION does not verify")
         VERSION.write_bytes(text.encode("ascii"))
-        print(f"VERSION signed: memreduct={version} sha256={sha}")
+        print("VERSION signed:", *records, sep="\n  ")
     elif cmd == "verify":
         try:
             ok = verify(load_key(argv[2]), read_version())

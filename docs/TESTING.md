@@ -45,7 +45,7 @@ What a proof does not cover: `stub/routine.h` stands in for Windows, the buffers
 | The same with `-InstallDir` | **Replaced** if it is in that folder; no backup | The updated copy uses it; a change is reported, not undone | Stopped, restarted |
 | `tests\live\audit_fix_tests.ps1` | Untouched | Read | Stopped, restarted |
 | `tests\updater\` | Untouched | Read | Stopped, restarted |
-| `tests\signed-update\` | Untouched | Read | `race.ps1` stops it and does not restart it |
+| `tests\signed-update\` | Untouched | Read | `race.ps1` stops it and does not restart it; `dialog_test.py` restarts it |
 | [Live probes](#live-probes-testslive) | Untouched | The running copy saves what they change | Must be running |
 
 "Read" means a test copy gets its own copy of your ini, under an `out\` folder. Don't share those folders.
@@ -200,6 +200,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tests\live\audit_fix_tests.p
 | `slow_server.py` | Serves `out\www` on port 8765, sending the exe slowly like a real download | Nothing |
 | `race.ps1 -Exe <test client>` | Starts the test client pinned to one CPU to race the download thread's exit | **Stops every running copy** with `installed.py stop`; restarts none |
 | `poke.py <pid>` | Sends messages that make the update dialog re-read its page, and reports survival | Nothing |
+| `dialog_test.py` | Cancel (during the download, with a silent server, during the check) and the language file (right, wrong and no hash), in the real dialog. Has its own server; needs only step 1 | Stops the running copy, starts the installed one again |
 | `state.ps1` | Reports the test client's version, whether it equals the served exe, leftover `.old` and running instances | Nothing |
 
 | Case | Manifest | Expected |
@@ -256,7 +257,7 @@ python tests\updater\ui_verify.py
 
 **Results.** A script exits nonzero when one of its checks fails or it stops on an error. `out\results.json` keeps the latest record of each check name, with the script that wrote it, so it can hold results of earlier runs.
 
-**Versions and the update dialog.** The expected version is `APP_VERSION` in `src\app.h`. The dialog checks fetch the live `VERSION` file, so they need network access. A test copy has no `memreduct.lng`, which counts as no language pack, so the language record there is offered even when no newer app exists. If that record is ever removed, a build of the current source gets `No updates available.` and the dialog checks fail; they would then need a test build with a lower version. `Yes` is never clicked, so no update is downloaded.
+**Versions and the update dialog.** The expected version is `APP_VERSION` in `src\app.h`. The dialog checks fetch the live `VERSION` file, so they need network access. They check that the answer stays on screen, whichever it is: a test copy has no `memreduct.lng`, so the language file is offered once the live record has a hash, and `No updates available.` is shown until then. `Yes` is never clicked, so no update is downloaded.
 
 **Current state:** the expected version follows the source. Past results, from before these scripts were reworked: `local/evidence/audit-2-updater/test2.md` (this PC only).
 

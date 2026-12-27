@@ -1,14 +1,13 @@
-"""About text, and the update dialog holding an offer unchanged for ten seconds.
+"""About text, and the update dialog holding its answer unchanged for ten seconds.
 
-The dialog used to close itself as soon as an update was found. A build of the current source
-has nothing newer to find for itself, but a copy without memreduct.lng counts as having no
-language pack, so the language record in the live VERSION is offered in the same dialog. Needs
-network access and that record. Yes is never clicked, so nothing is downloaded.
+The dialog used to close itself as soon as an update was found. A copy without memreduct.lng is
+offered the language pack when the record in the live VERSION has a hash; otherwise the answer
+is that there are no updates. Needs network access. Yes is never clicked, so nothing is downloaded.
 """
 import time
 
 from harness import (check_about, close_dialog, dialogs_of, main_window, record, run, start_normal_copy, u,
-                     uia_names, update_offered)
+                     uia_names, update_answered)
 
 
 def body():
@@ -25,15 +24,15 @@ def body():
         time.sleep(.3)
         for h in dialogs_of(process['Id'], main):
             before = uia_names(h)
-            if update_offered(before):
+            if update_answered(before):
                 dialog = h
     if dialog:
         time.sleep(10)
     after = uia_names(dialog) if dialog and u.IsWindow(dialog) else []
     lng = (target.parent / 'memreduct.lng').exists()
-    record('available-update dialog ten-second persistence',
+    record('update dialog ten-second persistence',
            dialog is not None and before == after and not lng,
-           {'uia_names_at_offer': before, 'uia_names_ten_seconds_later': after, 'lng_downloaded': lng})
+           {'uia_names_at_first': before, 'uia_names_ten_seconds_later': after, 'lng_downloaded': lng})
     for h in dialogs_of(process['Id'], main):
         close_dialog(h)
 

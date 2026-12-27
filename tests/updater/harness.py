@@ -319,8 +319,10 @@ def dialogs_of(pid, main):
     return [h for h, _, c, v in windows(pid) if v and h != main and c == '#32770']
 
 
-def update_offered(names):
-    return any('Update available' in n for n in names) and 'Yes' in names and 'No' in names
+def update_answered(names):
+    """The check has ended: an offer, or nothing newer. Which one depends on the live VERSION."""
+    offered = any('Update available' in n for n in names) and 'Yes' in names and 'No' in names
+    return offered or any('No updates available' in n for n in names)
 
 
 def check_locked_and_readonly(suffix=''):
@@ -406,7 +408,7 @@ def check_normal_start_about_update_tray():
         close_dialog(h)
     lng = (target.parent / 'memreduct.lng').exists()
     record('manual update dialog remains open',
-           probe.returncode == 0 and any(update_offered(n) for n in dialogs) and not lng,
+           probe.returncode == 0 and any(update_answered(n) for n in dialogs) and not lng,
            {'probe': probe.stdout, 'uia_names': dialogs, 'lng_downloaded': lng})
     time.sleep(.5)
     opened = subprocess.run([sys.executable, str(LIVE / 'tray_menu_probe.py')], capture_output=True, text=True)

@@ -20,6 +20,10 @@ Unreleased - Mem Reduct++, unofficial Windows 11 fork by Hantu-Raya
 
 \- fixed the tray icon missing after the exe was moved, and its menu ticks being out of date
 
+\- Cancel in the update dialog now really stops the download
+
+\- the language file is only downloaded when its SHA-256 is in the signed update information, like the program itself
+
 \- an update that is interrupted, also by a power loss, never leaves a damaged program; updates work in the root of a drive
 
 \- when cleaning does not get memory use below the limit, it is repeated less often (30 seconds up to 10 minutes)

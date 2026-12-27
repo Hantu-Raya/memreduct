@@ -8,6 +8,7 @@
 #include <psapi.h>
 
 NTSTATUS _r_update_verifymanifest (PR_STRINGREF manifest);
+NTSTATUS _r_update_verifyfile (PR_UPDATE_COMPONENT update_component, PHANDLE out_hfile);
 
 static PWCHAR read_text (
 	LPCWSTR path
@@ -229,11 +230,122 @@ static VOID text_lookup_leaks_nothing ()
 	CHECK (after < before + 0x100000, L"%zu KB lost in 200000 lookups", (after - before) / 1024);
 }
 
+static PR_STRING write_download (
+	LPCWSTR name,
+	ULONG content
+)
+{
+	WCHAR path[MAX_PATH];
+	HANDLE hfile;
+	DWORD written;
+
+	GetTempPathW (RTL_NUMBER_OF (path), path);
+	_r_str_appendformat (path, RTL_NUMBER_OF (path), L"memreduct-%s-%u.bin", name, GetCurrentProcessId ());
+
+	hfile = CreateFileW (path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL);
+	WriteFile (hfile, &content, sizeof (content), &written, NULL);
+	CloseHandle (hfile);
+
+	return _r_obj_createstring (path);
+}
+
+static VOID download_without_its_hash_is_refused ()
+{
+	static const ULONG kinds[] = {PR_UPDATE_FLAG_INSTALLER, PR_UPDATE_FLAG_FILE, 0};
+	R_UPDATE_COMPONENT component = {0};
+	HANDLE hfile, hcheck;
+	NTSTATUS none, right, wrong;
+
+	component.cache_path = write_download (L"download", (ULONG)test_random ());
+	component.flags = kinds[test_random () % RTL_NUMBER_OF (kinds)] | PR_UPDATE_FLAG_AVAILABLE;
+
+	none = _r_update_verifyfile (&component, NULL);
+
+	hfile = CreateFileW (component.cache_path->buffer, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+	_r_crypt_getfilehash (BCRYPT_SHA256_ALGORITHM, NULL, hfile, &component.hash);
+	CloseHandle (hfile);
+
+	right = _r_update_verifyfile (&component, &hcheck);
+
+	if (hcheck)
+		NtClose (hcheck);
+
+	component.hash->buffer[test_random () % 64] = L'x';
+	wrong = _r_update_verifyfile (&component, NULL);
+
+	DeleteFileW (component.cache_path->buffer);
+	_r_obj_dereference (component.cache_path);
+	_r_obj_dereference (component.hash);
+
+	CHECK (none == STATUS_INVALID_IMAGE_HASH, L"no hash, flags %x: %x", component.flags, none);
+	CHECK (right == STATUS_SUCCESS, L"right hash: %x", right);
+	CHECK (wrong == STATUS_INVALID_IMAGE_HASH, L"wrong hash: %x", wrong);
+}
+
+static NTSTATUS NTAPI wait_for_cancel (
+	PVOID arglist
+)
+{
+	PR_UPDATE_INFO info = arglist;
+
+	while (_r_update_downloadcallback (1, 2, info))
+		Sleep (1);
+
+	_InterlockedDecrement (&info->lock);
+
+	return STATUS_SUCCESS;
+}
+
+// closing the dialog ends the download thread by itself, also when it had not started yet
+static VOID cancel_ends_the_download ()
+{
+	R_UPDATE_INFO info = {0};
+	R_UPDATE_COMPONENT component = {0};
+	HANDLE hthread;
+	ULONG waited = 0, code = 0;
+	NTSTATUS status;
+	BOOLEAN is_target_kept;
+
+	info.lock = 1;
+
+	hthread = CreateThread (NULL, 0, (LPTHREAD_START_ROUTINE)wait_for_cancel, &info, CREATE_SUSPENDED, NULL);
+
+	if (test_random () % 2)
+		ResumeThread (hthread);
+
+	DuplicateHandle (GetCurrentProcess (), hthread, GetCurrentProcess (), &info.hthread, 0, FALSE, DUPLICATE_SAME_ACCESS);
+
+	_r_update_pagecallback (NULL, (test_random () % 2) ? TDN_DESTROYED : TDN_BUTTON_CLICKED, IDCANCEL, 0, (LONG_PTR)&info);
+
+	waited = WaitForSingleObject (hthread, 5000);
+	GetExitCodeThread (hthread, &code);
+	CloseHandle (hthread);
+
+	CHECK (waited == WAIT_OBJECT_0 && info.lock == 0 && code == 0, L"wait %u, lock %d, exit code %x", waited, info.lock, code);
+	CHECK (!info.hthread, L"the thread handle is still there%s", L"");
+
+	// a download that comes after the cancel does nothing
+	component.flags = PR_UPDATE_FLAG_FILE | PR_UPDATE_FLAG_AVAILABLE;
+	component.target_path = write_download (L"target", 1);
+	component.cache_path = _r_obj_concatstrings (2, component.target_path->buffer, L".cache");
+
+	status = _r_update_downloadupdate (&info, &component);
+	is_target_kept = _r_fs_exists (&component.target_path->sr) && !_r_fs_exists (&component.cache_path->sr);
+
+	DeleteFileW (component.target_path->buffer);
+	_r_obj_dereference (component.target_path);
+	_r_obj_dereference (component.cache_path);
+
+	CHECK (status == STATUS_CANCELLED && is_target_kept, L"%x", status);
+}
+
 const TEST library_tests[] = {
 	{L"F15 F18", L"the update manifest is refused after any change", changed_manifest_is_refused, 3000},
 	{L"F19", L"a file that cannot be read to the end has no hash", partial_hash_is_an_error, 200},
 	{L"F20", L"a failed hash closes its file", failed_hash_leaks_no_handle, 1},
 	{L"N21", L"looking up a text that has no translation loses no memory", text_lookup_leaks_nothing, 1},
+	{L"N22", L"a download is refused unless it has the hash of the signed list", download_without_its_hash_is_refused, 100},
+	{L"N23", L"cancelling ends the download, and nothing is replaced after it", cancel_ends_the_download, 50},
 	{L"", L"no two settings share a hash", setting_names_do_not_collide, 1},
 	{0},
 };

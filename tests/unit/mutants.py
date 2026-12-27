@@ -46,6 +46,10 @@ MUTANTS = [
     ("F02", "src/policy.c", " && _app_policy_getlevel (percent, warning, danger) <= state->level)", ")"),
     ("F11", "src/update.c", "	SetFileAttributesW (path, FILE_ATTRIBUTE_NORMAL);\n	DeleteFileW (path);", "	SetFileAttributesW (path, FILE_ATTRIBUTE_NORMAL);\n	if (!DeleteFileW (path)) MoveFileExW (path, NULL, 4);"),
     ("N21", "routine/src/rapp.c", "_r_obj_movereference (&hash_string, _r_format_string (L\"%s\\\\%03d\", app_global.locale.resource_name->buffer, uid));", "hash_string = _r_format_string (L\"%s\\\\%03d\", app_global.locale.resource_name->buffer, uid);"),
+    ("N22", "routine/src/rapp.c", "	if (!update_component->hash)\n		return STATUS_INVALID_IMAGE_HASH;", "	if (!update_component->hash)\n		return (update_component->flags & PR_UPDATE_FLAG_INSTALLER) ? STATUS_INVALID_IMAGE_HASH : STATUS_SUCCESS;"),
+    ("N23", "routine/src/rapp.c", "	if (update_info->is_cancelled)\n		return FALSE;\n", ""),
+    ("N23", "routine/src/rapp.c", "	if (update_info->is_cancelled)\n		return STATUS_CANCELLED;\n", ""),
+    ("N23", "routine/src/rapp.c", "		NtResumeThread (update_info->hthread, NULL);\n		NtClose (update_info->hthread);\n\n		update_info->hthread = NULL;\n	}\n}", "		NtTerminateThread (update_info->hthread, STATUS_CANCELLED);\n		NtClose (update_info->hthread);\n\n		update_info->hthread = NULL;\n	}\n}"),
 ]
 
 

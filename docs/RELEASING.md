@@ -9,7 +9,7 @@
 
 `VERSION` is the update manifest read by every installed copy. **Pushing it to `fork/win11-pagefile` publishes an update immediately.**
 
-It holds `memreduct=<ver>|<release exe url>|<sha256>;`, then `language=…;`, then the signature record. LF separators, no trailing newline. What the app accepts is in [Update authentication](ARCHITECTURE.md#update-authentication).
+It holds `memreduct=<ver>|<release exe url>|<sha256>;`, then `language=<timestamp>|<url>|<sha256>;`, then the signature record. LF separators, no trailing newline. What the app accepts is in [Update authentication](ARCHITECTURE.md#update-authentication).
 
 ## Signing
 
@@ -20,7 +20,7 @@ It holds `memreduct=<ver>|<release exe url>|<sha256>;`, then `language=…;`, th
   python sign_version.py verify <key.pem>
   ```
 
-- `release <private.pem> <version> <exe>` rewrites the `memreduct=` record (version, that version's asset URL, the exe's SHA-256), keeps the other records, and signs. Run `python sign_version.py` with no arguments for the other commands.
+- `release <private.pem> <version> <exe>` rewrites the `memreduct=` record (version, that version's asset URL, the exe's SHA-256) and the `language=` record, and signs. The language record comes from `bin/memreduct.lng` as committed in the tag `v<version>`, and its URL points to that tag, so the tag must exist here and on `fork`. A record without a hash is refused. Run `python sign_version.py` with no arguments for the other commands.
 - The release exe itself is not code-signed (SmartScreen may warn). Don't claim otherwise.
 
 ## Release order
@@ -30,7 +30,7 @@ The order matters: `VERSION` goes last, after the published asset is proven.
 1. Bump `APP_VERSION` and `APP_VERSION_RES` (`3.5.3.N`) in `src/app.h`.
 2. Add a `CHANGELOG.md` entry: CRLF, `\-` bullets with blank lines between them, newest entry first.
 3. [Build](BUILD.md) and [test](TESTING.md).
-4. Tag `v3.5.3.N`.
+4. If `bin/memreduct.lng` changed since the last release, raise `000=` in its `[Russian]` section to the current Unix time: that is the version the app compares. Then tag `v3.5.3.N` and push the tag.
 5. Create a GitHub release with the asset `memreduct-plusplus-3.5.3.N-x64.exe` plus its SHA-256. Download it back and verify the hash.
 6. Only then run `sign_version.py release` against the **downloaded** asset, run `verify`, and push `VERSION`. Every installed copy acts on it.
 

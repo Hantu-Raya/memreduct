@@ -91,10 +91,11 @@ Activating a running instance also matches the `APP_STORAGE_NAME` title/prop (ro
 Implemented in routine, enabled by `APP_UPDATE_PUBKEY` in `app.h` (raw P-256 X||Y). Signing is in [RELEASING](RELEASING.md#signing).
 
 - `VERSION` must end with `signature=<r||s hex>`, an ECDSA P-256/SHA-256 signature over the ASCII text before it (the CR of each CRLF removed). `_r_update_verifymanifest` rejects anything else: no signature, a lone CR, non-ASCII, text after the signature (other than its `;` and whitespace), or more than 64 KiB. Unsigned manifests (all before 3.5.3.2) are ignored.
-- Each record is `name=version|url|sha256`; only data files may omit the hash (the `language` record does). Installer records without a hash are refused.
+- Each record is `name=version|url|sha256`; every file needs the hash. A `language` record without one (3.5.3.3 and older manifests) is not offered; an installer record without one is refused.
 - `_r_update_verifyfile` hashes the download through a handle that denies write/delete/rename. `_r_update_install` holds that handle until the elevated process starts and passes the hash as `/H=`. A mismatch deletes the file and shows `STATUS_INVALID_IMAGE_HASH`.
 - `_app_update_run` with `/H=` pins its own file the same way and re-checks it before closing the old copy, keeping the pin through the copy. Without `/H=` (callers before 3.5.3.2) it uses the old path; keep that working. A `/H=` that is not 64 hex digits is refused.
 - `_r_crypt_getfilehash` returns a hash only after a clean end of file.
+- Closing the update dialog calls `_r_update_cancel`, which sets `is_cancelled`; the threads see it after each piece of data and end by themselves. Never terminate them: that leaves the file, the connection and `lock` behind. `lock` counts the running threads, and no new check starts until it is 0. A server that sends nothing at all can hold it until the WinHTTP timeout.
 
 ## Platform and elevation
 
