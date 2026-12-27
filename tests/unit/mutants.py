@@ -50,6 +50,13 @@ MUTANTS = [
     ("N23", "routine/src/rapp.c", "	if (update_info->is_cancelled)\n		return FALSE;\n", ""),
     ("N23", "routine/src/rapp.c", "	if (update_info->is_cancelled)\n		return STATUS_CANCELLED;\n", ""),
     ("N23", "routine/src/rapp.c", "		NtResumeThread (update_info->hthread, NULL);\n		NtClose (update_info->hthread);\n\n		update_info->hthread = NULL;\n	}\n}", "		NtTerminateThread (update_info->hthread, STATUS_CANCELLED);\n		NtClose (update_info->hthread);\n\n		update_info->hthread = NULL;\n	}\n}"),
+    ("N24", "src/pagefile.c", "	if (shutdown == (is_second ? -before : before))\n		return;\n\n", ""),
+    ("N24", "src/pagefile.c", "if (_app_pagefile_getboot () < shutdown)", "if (FALSE)"),
+    ("N24", "src/pagefile.c", "		_r_config_setlong64 (PAGEFILE_SWITCH, is_second ? -shutdown : shutdown); // fast startup: wait for the next one\n", ""),
+    ("N24", "src/pagefile.c", "	if (!is_second)\n", "	if (FALSE)\n"),
+    ("N24", "src/pagefile.c", "	if (!_app_pagefile_get (PAGEFILE_ENCRYPT_KEY, PAGEFILE_ENCRYPT) || !_app_pagefile_get (PAGEFILE_WIPE_KEY, PAGEFILE_WIPE))", "	if (FALSE)"),
+    ("N24", "src/pagefile.c", " || _app_pagefile_get (PAGEFILE_WIPE_KEY, PAGEFILE_WIPE));", ");"),
+    ("N24", "src/pagefile.c", "		if (status == ERROR_SUCCESS)\n			status = _app_pagefile_set (PAGEFILE_WIPE_KEY, PAGEFILE_WIPE, FALSE);\n\n", ""),
 ]
 
 

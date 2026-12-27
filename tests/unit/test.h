@@ -61,4 +61,4 @@ typedef struct _TEST
 	ULONG runs;
 } TEST, *PTEST;
 
-extern const TEST policy_tests[], text_tests[], memory_tests[], process_tests[], clean_tests[], update_tests[], library_tests[];
+extern const TEST policy_tests[], text_tests[], memory_tests[], process_tests[], clean_tests[], update_tests[], library_tests[], pagefile_tests[];

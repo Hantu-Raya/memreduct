@@ -45,7 +45,7 @@ INT wmain (
 	LPWSTR argv[]
 )
 {
-	static const PTEST suites[] = {(PTEST)policy_tests, (PTEST)text_tests, (PTEST)memory_tests, (PTEST)process_tests, (PTEST)clean_tests, (PTEST)update_tests, (PTEST)library_tests};
+	static const PTEST suites[] = {(PTEST)policy_tests, (PTEST)text_tests, (PTEST)memory_tests, (PTEST)process_tests, (PTEST)clean_tests, (PTEST)update_tests, (PTEST)library_tests, (PTEST)pagefile_tests};
 	ULONG passed = 0, failed = 0;
 	ULONG64 start;
 

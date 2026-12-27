@@ -1,3 +1,11 @@
+v3.5.3.5 (27 December 2026) - Mem Reduct++, unofficial Windows 11 fork by Hantu-Raya
+
+\- "Wipe pagefile at shutdown" is now "Protect pagefile when the PC is off": Windows encrypts the pagefile, so shutting down takes no longer (starts after a restart)
+
+\- if you had the wipe on, it stays on; switch the new option off and on again to change to encryption
+
+\- updated Serbian and Korean texts from Mem Reduct
+
 v3.5.3.4 (27 December 2026) - Mem Reduct++, unofficial Windows 11 fork by Hantu-Raya
 
 \- much less processor time: on a quiet PC a hidden app and the taskbar work it causes use over 100 times less, an open window about 20 times less (measured with a taskbar replacement, not with Explorer)

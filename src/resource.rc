@@ -51,7 +51,7 @@ IDM_MAIN MENU
 		MENUITEM SEPARATOR
 		MENUITEM " ", IDM_SMARTSTANDBY_CHK
 		MENUITEM " ", IDM_PAGEFILEGUARD_CHK
-		MENUITEM " ", IDM_CLEARPAGEFILE_CHK
+		MENUITEM " ", IDM_PROTECTPAGEFILE_CHK
 	}
 	POPUP " "
 	{
@@ -354,7 +354,8 @@ STRINGTABLE
 	IDS_PAGEFILE_REPORT "Pagefile report"
 	IDS_SMARTSTANDBY_CHK "Smart standby purge (standby > %u MB and free < %u MB)"
 	IDS_PAGEFILEGUARD_CHK "Do not flush modified pages when pagefile is %u%% full"
-	IDS_CLEARPAGEFILE_CHK "Wipe pagefile at shutdown (slower shutdown)"
+	IDS_PROTECTPAGEFILE_CHK "Protect pagefile when the PC is off"
+	IDS_PROTECTPAGEFILE_NOTE "Windows will encrypt the pagefile, so that it cannot be read when the PC is off. Restart the PC to start. This restart and the next one also wipe the old contents, so both take longer. After that shutting down is as fast as before."
 }
 
 //
